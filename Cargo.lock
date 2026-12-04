@@ -2137,6 +2137,12 @@ dependencies = [
 [[package]]
 name = "odyn-core"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "time",
+ "uuid",
+]
 
 [[package]]
 name = "once_cell"
