@@ -1,0 +1,8 @@
+[package]
+name = "odyn-core"
+version = "0.1.0"
+description = "Core types and logic shared by the Odyn app and CLI"
+authors = ["Mitul"]
+edition = "2024"
+
+[dependencies]
