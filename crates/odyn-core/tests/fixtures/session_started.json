@@ -1,0 +1,12 @@
+{
+  "id": "019ae8a4-3c00-7000-8000-000000000001",
+  "session": "019ae8a4-3c00-7000-8000-000000000002",
+  "at": "2026-12-04T10:15:00Z",
+  "kind": {
+    "type": "session_started",
+    "project": "019ae8a4-3c00-7000-8000-000000000003",
+    "cwd": "/Users/owner/projects/odyn",
+    "agent_kind": "claude",
+    "agent_session_id": "5f1c2e0a-claude"
+  }
+}
