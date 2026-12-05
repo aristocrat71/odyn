@@ -54,6 +54,12 @@ impl From<NameError> for Refused {
 #[serde(transparent)]
 pub struct Projects(Vec<Project>);
 
+impl From<Vec<Project>> for Projects {
+    fn from(projects: Vec<Project>) -> Self {
+        Self(projects)
+    }
+}
+
 impl Projects {
     pub fn list(&self) -> &[Project] {
         &self.0

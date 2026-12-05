@@ -17,7 +17,7 @@ pub use id::{EventId, ProjectId, SessionId};
 pub use name::NameError;
 pub use project::{Project, Projects, Refused};
 pub use pty::{CommandBuilder, Exit, Pty, Size};
-pub use registry::{Registry, RunState, SessionInfo};
+pub use registry::{Registry, RunState, SessionInfo, StoreProblem};
 pub use session::{Session, default_shell};
 pub use store::{Saved, SavedSession, Store, StoreError};
 pub use timestamp::Timestamp;

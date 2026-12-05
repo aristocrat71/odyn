@@ -9,6 +9,7 @@ use serde::Serialize;
 
 use crate::name;
 use crate::pty::{CommandBuilder, Exit, Size};
+use crate::store::{self, Saved, SavedSession, Store};
 use crate::{Project, ProjectId, Projects, Refused, Session, SessionId, Timestamp};
 
 /// Whether the program of a session runs. Finer status comes from hooks, later.
@@ -46,10 +47,25 @@ struct Entry {
     run: u32,
 }
 
+/// Why the projects and sessions are not saved now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StoreProblem {
+    /// For the owner.
+    pub sentence: String,
+    /// The store file is there but cannot be read. Nothing is saved until it is set aside.
+    pub unreadable: bool,
+}
+
+type Watcher = Box<dyn Fn(Option<&StoreProblem>) + Send>;
+
 #[derive(Default)]
 struct Inner {
     projects: Projects,
     entries: Vec<Entry>,
+    /// Where every change is saved. Without it nothing is saved, as in most tests.
+    store: Option<Store>,
+    problem: Option<StoreProblem>,
+    watcher: Option<Watcher>,
 }
 
 /// One lock for projects and sessions, so a rule about both sees one state.
@@ -62,9 +78,50 @@ pub struct Registry {
 }
 
 impl Registry {
+    /// The projects and sessions of the store file, with every session stopped. Each
+    /// change is saved to the file. A file that cannot be read is left as it is.
+    pub fn open(store: Store) -> Self {
+        let mut inner = Inner::default();
+        match store.load() {
+            Ok(Some(saved)) => inner.restore(saved),
+            Ok(None) => {}
+            Err(error) => inner.problem = Some(unreadable(&store, &error)),
+        }
+        inner.store = Some(store);
+        Self {
+            inner: Arc::new(Mutex::new(inner)),
+        }
+    }
+
+    pub fn store_problem(&self) -> Option<StoreProblem> {
+        lock(&self.inner).problem.clone()
+    }
+
+    /// Calls `watcher` when the store problem changes: a new one, or `None` when it is over.
+    pub fn watch_store(&self, watcher: impl Fn(Option<&StoreProblem>) + Send + 'static) {
+        lock(&self.inner).watcher = Some(Box::new(watcher));
+    }
+
+    /// Renames a store file that cannot be read, and saves what Odyn holds now in its
+    /// place. Gives the new path of the old file.
+    pub fn set_store_aside(&self) -> io::Result<PathBuf> {
+        let mut inner = lock(&self.inner);
+        let store = match (&inner.store, &inner.problem) {
+            (Some(store), Some(problem)) if problem.unreadable => store,
+            _ => return Err(io::Error::other("The store file is not broken.")),
+        };
+        let aside = store.set_aside()?;
+        inner.set_problem(None);
+        inner.save();
+        Ok(aside)
+    }
+
     /// Adds `folder` as a project. See `Projects::add`.
     pub fn add_project(&self, folder: &Path) -> Project {
-        lock(&self.inner).projects.add(folder)
+        let mut inner = lock(&self.inner);
+        let project = inner.projects.add(folder);
+        inner.save();
+        project
     }
 
     /// The projects, in the order of their tabs.
@@ -77,7 +134,10 @@ impl Registry {
     }
 
     pub fn rename_project(&self, id: ProjectId, name: &str) -> Result<Project, Refused> {
-        lock(&self.inner).projects.rename(id, name)
+        let mut inner = lock(&self.inner);
+        let renamed = inner.projects.rename(id, name)?;
+        inner.save();
+        Ok(renamed)
     }
 
     /// Removes a project. A project with sessions is refused, unless `close_sessions`
@@ -94,6 +154,7 @@ impl Registry {
             let (closed, kept): (Vec<_>, Vec<_>) =
                 all.into_iter().partition(|entry| entry.info.project == id);
             inner.entries = kept;
+            inner.save();
             (project, closed)
         };
         // Stopping waits for each program, so the lock is free by now.
@@ -139,6 +200,7 @@ impl Registry {
             session: Some(Arc::new(session)),
             run: 0,
         });
+        inner.save();
         Ok(info)
     }
 
@@ -173,6 +235,7 @@ impl Registry {
         let project = inner.entries[at].info.project;
         let name = name::checked(name, &inner.names_in(project, Some(id)))?;
         inner.entries[at].info.name = name;
+        inner.save();
         Ok(inner.entries[at].info.clone())
     }
 
@@ -201,9 +264,13 @@ impl Registry {
     /// Returns false when there is no such session.
     pub fn close(&self, id: SessionId) -> bool {
         let removed = {
-            let entries = &mut lock(&self.inner).entries;
-            let at = entries.iter().position(|entry| entry.info.id == id);
-            at.map(|at| entries.remove(at))
+            let mut inner = lock(&self.inner);
+            let at = inner.entries.iter().position(|entry| entry.info.id == id);
+            let removed = at.map(|at| inner.entries.remove(at));
+            if removed.is_some() {
+                inner.save();
+            }
+            removed
         };
         removed.map(Entry::stop).is_some()
     }
@@ -252,7 +319,81 @@ impl Entry {
     }
 }
 
+fn unreadable(store: &Store, error: &store::StoreError) -> StoreProblem {
+    let path = store.path().display();
+    let sentence = format!(
+        "Odyn cannot read its saved projects and agents. {error} The file is {path}. \
+         Odyn does not change it, and nothing is saved now. Fix the file and start Odyn \
+         again, or set the file aside: Odyn then saves to a new file."
+    );
+    let unreadable = true;
+    StoreProblem {
+        sentence,
+        unreadable,
+    }
+}
+
 impl Inner {
+    fn restore(&mut self, saved: Saved) {
+        self.projects = Projects::from(saved.projects);
+        let entry = |session: SavedSession| Entry {
+            info: SessionInfo {
+                id: session.id,
+                project: session.project,
+                name: session.name,
+                folder: session.folder,
+                created_at: session.created_at,
+                state: RunState::Stopped,
+            },
+            session: None,
+            run: 0,
+        };
+        self.entries = saved.sessions.into_iter().map(entry).collect();
+    }
+
+    /// Writes the projects and the session list to the store file, if there is one.
+    fn save(&mut self) {
+        let unreadable = self
+            .problem
+            .as_ref()
+            .is_some_and(|problem| problem.unreadable);
+        let Some(store) = self.store.as_ref().filter(|_| !unreadable) else {
+            return;
+        };
+        let session = |entry: &Entry| SavedSession {
+            id: entry.info.id,
+            project: entry.info.project,
+            name: entry.info.name.clone(),
+            folder: entry.info.folder.clone(),
+            created_at: entry.info.created_at,
+            claude_session_id: None,
+        };
+        let saved = Saved {
+            version: store::VERSION,
+            projects: self.projects.list().to_vec(),
+            sessions: self.entries.iter().map(session).collect(),
+        };
+        let failed = store.save(&saved).err().map(|error| StoreProblem {
+            sentence: format!(
+                "Odyn could not save your projects and agents: {error}. The file is {}. \
+                 The next change is saved again when the cause is gone.",
+                store.path().display()
+            ),
+            unreadable: false,
+        });
+        self.set_problem(failed);
+    }
+
+    fn set_problem(&mut self, problem: Option<StoreProblem>) {
+        if problem == self.problem {
+            return;
+        }
+        self.problem = problem;
+        if let Some(watcher) = &self.watcher {
+            watcher(self.problem.as_ref());
+        }
+    }
+
     /// The session names of a project, without the name of session `except`.
     fn names_in(&self, project: ProjectId, except: Option<SessionId>) -> Vec<&str> {
         let infos = self.entries.iter().map(|entry| &entry.info);
