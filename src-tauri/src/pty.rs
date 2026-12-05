@@ -88,6 +88,17 @@ pub fn pty_list(registry: State<Registry>) -> Vec<SessionInfo> {
     registry.list()
 }
 
+/// Renames a session. An error is a sentence for the owner.
+#[tauri::command]
+pub fn pty_rename(
+    registry: State<Registry>,
+    id: SessionId,
+    name: String,
+) -> Result<SessionInfo, String> {
+    let renamed = registry.rename_session(id, &name);
+    renamed.map_err(|refused| refused.to_string())
+}
+
 /// Sends key bytes to the session.
 #[tauri::command]
 pub fn pty_write(registry: State<Registry>, id: SessionId, data: String) -> Result<(), String> {

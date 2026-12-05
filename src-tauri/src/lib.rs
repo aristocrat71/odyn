@@ -1,4 +1,5 @@
 mod folder;
+mod project;
 mod pty;
 
 use odyn_core::Registry;
@@ -12,9 +13,14 @@ pub fn run() {
         .manage(Registry::default())
         .invoke_handler(tauri::generate_handler![
             folder::pick_folder,
+            project::project_add,
+            project::project_list,
+            project::project_rename,
+            project::project_remove,
             pty::pty_start,
             pty::pty_restart,
             pty::pty_list,
+            pty::pty_rename,
             pty::pty_write,
             pty::pty_send,
             pty::pty_drop,
