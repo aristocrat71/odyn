@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { talkKey, type Platform } from "$lib/terminal/keys";
+  import { imagePasteKey, isImagePaste, talkKey, type Platform } from "$lib/terminal/keys";
 
   type Props = {
     platform: Platform;
@@ -40,6 +40,13 @@
       onkey(action.send);
     }
   }
+
+  // A text field cannot hold an image. Claude Code reads it from the clipboard itself.
+  function onpaste(event: ClipboardEvent) {
+    if (!isImagePaste([...(event.clipboardData?.items ?? [])])) return;
+    event.preventDefault();
+    onkey(imagePasteKey(platform));
+  }
 </script>
 
 <!-- The talk bar of the mock, for typing only. Voice comes in M3. -->
@@ -54,6 +61,7 @@
     bind:this={input}
     bind:value={text}
     {onkeydown}
+    {onpaste}
   ></textarea>
   <span id="hint">{text.trim() ? "Enter sends. Esc cancels." : ""}</span>
   <button

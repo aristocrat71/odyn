@@ -1,6 +1,6 @@
 // @ts-expect-error bun has the test runner built in, and its types are not installed
 import { expect, test } from "bun:test";
-import { paneKey, platformOf, talkKey, type Key } from "./keys";
+import { imagePasteKey, isImagePaste, paneKey, platformOf, talkKey, type Key } from "./keys";
 
 const key = (name: string, mods: Partial<Key> = {}): Key => ({
   key: name,
@@ -86,6 +86,30 @@ test("Ctrl+C in the talk bar stops the program, unless it copies a selection", (
   expect(talkKey(key("c", ctrl), "mac", true)).toEqual({ send: "\x03" });
   expect(talkKey(key("c", ctrl), "linux", false)).toEqual({ send: "\x03" });
   expect(talkKey(key("c", ctrl), "linux", true)).toBeNull();
+});
+
+test("the image paste key goes from the talk bar to the session", () => {
+  expect(talkKey(key("v", ctrl), "mac", false)).toEqual({ send: "\x16" });
+  expect(talkKey(key("v", { altKey: true }), "windows", false)).toEqual({ send: "\x1bv" });
+  // These are the keys that paste text into the bar.
+  expect(talkKey(key("v", { metaKey: true }), "mac", false)).toBeNull();
+  expect(talkKey(key("v", ctrl), "windows", false)).toBeNull();
+  expect(talkKey(key("v", ctrl), "linux", false)).toBeNull();
+  expect(talkKey(key("v", { ctrlKey: true, altKey: true }), "windows", false)).toBeNull();
+});
+
+test("a paste with an image and no text is an image paste", () => {
+  const file = (type: string) => ({ kind: "file", type });
+  const text = (type: string) => ({ kind: "string", type });
+  expect(isImagePaste([file("image/png")])).toBe(true);
+  expect(isImagePaste([text("text/html"), file("image/png")])).toBe(true);
+  expect(isImagePaste([text("text/plain"), file("image/png")])).toBe(false);
+  expect(isImagePaste([text("text/plain")])).toBe(false);
+  expect(isImagePaste([file("application/pdf")])).toBe(false);
+  expect(isImagePaste([])).toBe(false);
+  expect(imagePasteKey("mac")).toBe("\x16");
+  expect(imagePasteKey("linux")).toBe("\x16");
+  expect(imagePasteKey("windows")).toBe("\x1bv");
 });
 
 test("the platform comes from the browser's platform name", () => {

@@ -17,6 +17,17 @@ export function platformOf(name: string): Platform {
 
 const letter = (e: Key) => e.key.toLowerCase();
 
+/** The bytes of Claude Code's image paste key: Ctrl+V, or Alt+V on Windows. */
+export function imagePasteKey(platform: Platform): string {
+  return platform === "windows" ? ESC + "v" : "\x16";
+}
+
+/** True when a paste holds an image and no text, such as a copied screenshot. */
+export function isImagePaste(items: readonly { kind: string; type: string }[]): boolean {
+  const image = items.some((item) => item.kind === "file" && item.type.startsWith("image/"));
+  return image && !items.some((item) => item.kind === "string" && item.type === "text/plain");
+}
+
 // Ctrl+C is the session's stop key, so copy is ⌘C on macOS and Ctrl+Shift+C elsewhere.
 function isCopy(e: Key, platform: Platform) {
   if (letter(e) !== "c" || e.altKey) return false;
@@ -32,8 +43,8 @@ export function paneKey(e: Key, platform: Platform, appCursor: boolean): PaneAct
     if (e.ctrlKey && letter(e) === "c") return { send: "\x03" };
     // The image paste key of Claude Code: Ctrl+V, or Alt+V on Windows.
     if (letter(e) !== "v") return null;
-    if (platform === "windows") return e.altKey ? { send: ESC + "v" } : null;
-    return e.ctrlKey ? { send: "\x16" } : null;
+    const paste = platform === "windows" ? e.altKey : e.ctrlKey;
+    return paste ? { send: imagePasteKey(platform) } : null;
   }
   if (e.key === "Tab") return { send: e.shiftKey ? ESC + "[Z" : "\t" };
   // Some keyboard layouts type "/" with Shift.
@@ -64,6 +75,11 @@ export function talkKey(
   const plain = !e.ctrlKey && !e.altKey && !e.metaKey;
   if (e.key === "Enter" && plain && !e.shiftKey) return "submit";
   if (e.key === "Escape" && plain && !e.shiftKey) return "clear";
+  // On Linux the image paste key is also the text paste key, so the paste event decides.
+  if (letter(e) === "v" && !e.metaKey && !e.shiftKey && platform !== "linux") {
+    const paste = platform === "windows" ? e.altKey && !e.ctrlKey : e.ctrlKey && !e.altKey;
+    if (paste) return { send: imagePasteKey(platform) };
+  }
   if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && letter(e) === "c") {
     // Outside macOS, Ctrl+C copies selected text. Otherwise it stops the program.
     return platform !== "mac" && hasSelection ? null : { send: "\x03" };
