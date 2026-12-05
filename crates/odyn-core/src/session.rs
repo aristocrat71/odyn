@@ -2,7 +2,7 @@
 //! in batches. This is what the app holds for each terminal pane.
 
 use std::io::{self, Read};
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
@@ -15,6 +15,8 @@ use crate::pty::{CommandBuilder, Exit, Pty, Size};
 const QUIET: Duration = Duration::from_millis(2);
 const BATCH_MAX: usize = 64 * 1024;
 const EXIT_POLL: Duration = Duration::from_millis(20);
+/// How long the output must stay quiet after the program ended, where no end of output comes.
+const SETTLE: Duration = Duration::from_millis(100);
 
 /// The owner's default shell, started as a login shell in the home folder.
 pub fn default_shell() -> CommandBuilder {
@@ -44,16 +46,17 @@ impl Session {
         let (tx, chunks) = mpsc::channel();
         thread::spawn(move || {
             let mut buf = [0; 16 * 1024];
+            // Keep reading when nobody listens: closing a Windows PTY can wait for its output.
             while let Ok(n @ 1..) = reader.read(&mut buf) {
-                if tx.send(buf[..n].to_vec()).is_err() {
-                    break;
-                }
+                let _ = tx.send(buf[..n].to_vec());
             }
         });
 
         let watched = Arc::clone(&pty);
         thread::spawn(move || {
-            forward(chunks, on_output);
+            // A Windows PTY keeps its output open after the program ends, so ask the program.
+            let ended = || cfg!(windows) && matches!(lock(&watched).try_wait(), Ok(Some(_)));
+            forward(chunks, on_output, ended);
             on_exit(wait_for_exit(&watched));
         });
         Ok(Self { pty })
@@ -103,8 +106,26 @@ fn lock(pty: &Mutex<Pty>) -> MutexGuard<'_, Pty> {
 }
 
 /// Joins chunks that arrive close together, so fast output costs few callbacks.
-fn forward(chunks: Receiver<Vec<u8>>, mut on_output: impl FnMut(Vec<u8>)) {
-    while let Ok(mut batch) = chunks.recv() {
+/// Returns at the end of the output, or when `ended` says the program is gone and
+/// the output has been quiet for `SETTLE`.
+fn forward(
+    chunks: Receiver<Vec<u8>>,
+    mut on_output: impl FnMut(Vec<u8>),
+    ended: impl Fn() -> bool,
+) {
+    let mut wait = EXIT_POLL;
+    loop {
+        let mut batch = match chunks.recv_timeout(wait) {
+            Ok(chunk) => chunk,
+            Err(RecvTimeoutError::Disconnected) => return,
+            Err(RecvTimeoutError::Timeout) if wait == SETTLE => return,
+            Err(RecvTimeoutError::Timeout) => {
+                if ended() {
+                    wait = SETTLE;
+                }
+                continue;
+            }
+        };
         while batch.len() < BATCH_MAX {
             match chunks.recv_timeout(QUIET) {
                 Ok(chunk) => batch.extend(chunk),
@@ -124,5 +145,30 @@ fn wait_for_exit(pty: &Mutex<Pty>) -> Exit {
             Err(_) => return Exit { code: None },
         }
         thread::sleep(EXIT_POLL);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn forwarding_ends_when_the_program_is_gone_but_the_output_stays_open() {
+        let (tx, chunks) = mpsc::channel();
+        tx.send(b"one".to_vec()).unwrap();
+        let mut seen = Vec::new();
+        forward(chunks, |bytes| seen.extend(bytes), || true);
+        assert_eq!(seen, b"one");
+        drop(tx);
+    }
+
+    #[test]
+    fn forwarding_ends_at_the_end_of_the_output() {
+        let (tx, chunks) = mpsc::channel();
+        tx.send(b"one".to_vec()).unwrap();
+        drop(tx);
+        let mut seen = Vec::new();
+        forward(chunks, |bytes| seen.extend(bytes), || false);
+        assert_eq!(seen, b"one");
     }
 }
