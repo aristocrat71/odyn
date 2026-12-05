@@ -7,7 +7,13 @@
   import "@xterm/xterm/css/xterm.css";
   import { fontFamily, readTheme } from "./theme";
 
-  let { onready }: { onready?: () => void } = $props();
+  type Props = {
+    onready?: () => void;
+    onresize?: (cols: number, rows: number) => void;
+    /** What the terminal itself answers to the program, such as a cursor position report. */
+    onreply?: (data: string) => void;
+  };
+  let { onready, onresize, onreply }: Props = $props();
 
   const FONT_SIZE = 13;
   const BOLD = 600;
@@ -19,6 +25,38 @@
 
   export function write(data: string | Uint8Array) {
     term?.write(data);
+  }
+
+  export function size() {
+    return { cols: term?.cols ?? 80, rows: term?.rows ?? 24 };
+  }
+
+  /** True when the program asked for the other arrow key codes (DECCKM). */
+  export function appCursor() {
+    return term?.modes.applicationCursorKeysMode ?? false;
+  }
+
+  export function scrollToBottom() {
+    term?.scrollToBottom();
+  }
+
+  export function copySelection() {
+    if (term?.hasSelection()) navigator.clipboard?.writeText(term.getSelection()).catch(() => {});
+  }
+
+  function pageHasSelection() {
+    const el = document.activeElement;
+    if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
+      return el.selectionStart !== el.selectionEnd;
+    }
+    return Boolean(getSelection()?.toString());
+  }
+
+  // xterm copies only when it has keyboard focus, and this pane never has it.
+  function oncopy(event: ClipboardEvent) {
+    if (!term?.hasSelection() || pageHasSelection() || !event.clipboardData) return;
+    event.clipboardData.setData("text/plain", term.getSelection());
+    event.preventDefault();
   }
 
   // xterm focuses its hidden textarea on every click. A disabled one cannot take focus.
@@ -46,7 +84,8 @@
       fontWeightBold: BOLD,
       lineHeight: LINE_HEIGHT,
       theme: readTheme(),
-      disableStdin: true,
+      // The pane never has focus, and without this the cursor would be an outline.
+      cursorInactiveStyle: "block",
       allowProposedApi: true,
     });
     term = t;
@@ -56,6 +95,10 @@
     t.loadAddon(new Unicode11Addon());
     t.unicode.activeVersion = "11";
     t.attachCustomKeyEventHandler(() => false);
+    // No key reaches xterm, so this data is only what xterm answers by itself.
+    t.onData((data) => onreply?.(data));
+    t.onResize(({ cols, rows }) => onresize?.(cols, rows));
+    document.addEventListener("copy", oncopy);
 
     const resize = new ResizeObserver(() => fit.fit());
     const scheme = matchMedia("(prefers-color-scheme: dark)");
@@ -71,6 +114,8 @@
       if (disposed) return;
       t.open(host);
       lockInput(t);
+      // xterm draws no cursor until its first focus. Leaving the other screen also starts it.
+      t.write("\x1b[?47l");
       useWebgl(t);
       fit.fit();
       resize.observe(host);
@@ -80,6 +125,7 @@
     return () => {
       disposed = true;
       resize.disconnect();
+      document.removeEventListener("copy", oncopy);
       scheme.removeEventListener("change", retheme);
       t.dispose();
       term = undefined;
