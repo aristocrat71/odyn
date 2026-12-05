@@ -1,6 +1,31 @@
+mod pty;
+
+use pty::Sessions;
+use tauri::{Manager, RunEvent, WindowEvent};
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .manage(Sessions::default())
+        .invoke_handler(tauri::generate_handler![
+            pty::pty_start,
+            pty::pty_write,
+            pty::pty_send,
+            pty::pty_resize,
+            pty::pty_stop
+        ])
+        // Odyn has one window, so a closed window ends every session.
+        .on_window_event(|window, event| {
+            if let WindowEvent::Destroyed = event {
+                window.state::<Sessions>().stop_all();
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        // Tauri exits the process without dropping its state, so stop here too.
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                app.state::<Sessions>().stop_all();
+            }
+        });
 }
