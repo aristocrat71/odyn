@@ -6,7 +6,11 @@ use std::path::PathBuf;
 
 use crate::notice::MAX_BYTES;
 
+#[cfg(unix)]
 #[path = "socket/unix.rs"]
+mod os;
+#[cfg(windows)]
+#[path = "socket/windows.rs"]
 mod os;
 
 pub use os::{Listener, send};
