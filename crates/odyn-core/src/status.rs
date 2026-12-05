@@ -71,6 +71,25 @@ pub fn after(now: Option<&Report>, event: &Event) -> Option<Report> {
     })
 }
 
+/// The report after Odyn sent `keys` to the session. No hook reports these changes
+/// at the moment they happen. `None` means that the keys change nothing.
+pub fn after_keys(now: &Report, keys: &[u8], at: Timestamp) -> Option<Report> {
+    let asks = now.reason == Some(AttentionReason::Permission);
+    let (status, tool) = match (now.status, keys) {
+        // Esc and Ctrl+C interrupt a turn and refuse a permission. The agent is ready again.
+        (Status::Working | Status::Waiting, b"\x1b" | b"\x03") => (Status::Started, None),
+        // Enter and a digit answer a permission prompt. The tool then runs.
+        (Status::Waiting, [b'\r' | b'1'..=b'9']) if asks => (Status::Working, now.tool.clone()),
+        _ => return None,
+    };
+    Some(Report {
+        status,
+        tool,
+        reason: None,
+        since: at,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -260,6 +279,63 @@ mod tests {
     fn a_status_event_of_the_core_changes_nothing() {
         let status = SessionStatus::Working;
         assert_eq!(next(None, EventKind::StatusChanged { status }), None);
+    }
+
+    fn keys(now: &Report, keys: &[u8]) -> Option<(Status, Option<String>, bool)> {
+        let report = after_keys(now, keys, LATE.parse().unwrap())?;
+        assert_eq!(report.since, LATE.parse().unwrap());
+        Some((report.status, report.tool, report.reason.is_some()))
+    }
+
+    #[test]
+    fn esc_and_ctrl_c_end_waiting_and_working_with_no_hook() {
+        let waiting = report(
+            Status::Waiting,
+            Some("Bash"),
+            Some(AttentionReason::Permission),
+        );
+        let failed = report(Status::Waiting, None, Some(AttentionReason::Failed));
+        let working = report(Status::Working, Some("Bash"), None);
+        for now in [&waiting, &failed, &working] {
+            for key in [b"\x1b", b"\x03"] {
+                assert_eq!(keys(now, key), Some((Status::Started, None, false)));
+            }
+        }
+        for status in [Status::Started, Status::Done, Status::Ended] {
+            assert_eq!(keys(&report(status, None, None), b"\x1b"), None);
+        }
+    }
+
+    #[test]
+    fn an_answer_to_a_permission_prompt_gives_working_before_the_tool_ends() {
+        let waiting = report(
+            Status::Waiting,
+            Some("Bash"),
+            Some(AttentionReason::Permission),
+        );
+        let bash = Some("Bash".to_string());
+        for key in [&b"\r"[..], b"1", b"2", b"9"] {
+            assert_eq!(
+                keys(&waiting, key),
+                Some((Status::Working, bash.clone(), false))
+            );
+        }
+        // An arrow key moves in the prompt, and the terminal's own replies are not keys.
+        for other in [
+            &b"\x1b[B"[..],
+            b"\x1b[A",
+            b"\t",
+            b"0",
+            b"12",
+            b"\x1b[?1;2c",
+            b"",
+        ] {
+            assert_eq!(keys(&waiting, other), None, "{other:?}");
+        }
+        let failed = report(Status::Waiting, None, Some(AttentionReason::Failed));
+        assert_eq!(keys(&failed, b"\r"), None);
+        let working = report(Status::Working, Some("Bash"), None);
+        assert_eq!(keys(&working, b"\r"), None);
     }
 
     #[test]
