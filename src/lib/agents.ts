@@ -1,7 +1,18 @@
 // What the interface shows for a session. The interface says "agent".
 import type { SessionInfo } from "$lib/terminal/pty";
+import { localTime } from "$lib/time";
 
-/** `running` has no finer status until the hooks of M2 report one. */
+/** What the hooks of an agent add up to, from the core. `since` is UTC, as RFC 3339 text. */
+export type Report = {
+  status: "started" | "working" | "waiting" | "done" | "ended";
+  /** The name of the tool that runs, or that needs a permission. */
+  tool: string | null;
+  /** Why the agent waits. */
+  reason: "permission" | "input" | "finished" | "failed" | null;
+  since: string;
+};
+
+/** A running agent has no finer status until its hooks report one: `report` is null. */
 export type Agent = {
   id: string;
   /** The id of the agent's project. */
@@ -11,7 +22,10 @@ export type Agent = {
   /** UTC, as RFC 3339 text. */
   createdAt: string;
   status: "running" | "stopped";
+  /** True when the program ended by itself, and Odyn did not stop it. */
+  ended: boolean;
   exitCode: number | null;
+  report: Report | null;
 };
 
 export function agentOf(info: SessionInfo): Agent {
@@ -24,22 +38,61 @@ export function agentOf(info: SessionInfo): Agent {
     folder: info.folder,
     createdAt: info.created_at,
     status: running ? "running" : "stopped",
+    ended: exited !== null,
     exitCode: exited ? exited.code : null,
+    report: null,
   };
 }
 
+/** The status glyphs of the mock. A ring is an agent that runs with no turn in progress. */
+export type Glyph = "working" | "waiting" | "done" | "idle" | "stopped";
+
+export function glyph(agent: Agent): Glyph {
+  if (agent.status !== "running") return "stopped";
+  const status = agent.report?.status;
+  if (status === "working" || status === "waiting" || status === "done") return status;
+  return status === "ended" ? "stopped" : "idle";
+}
+
+const LABEL = {
+  started: "ready",
+  working: "working",
+  waiting: "waiting on you",
+  done: "finished",
+  ended: "ended",
+};
+
 /** The status next to an agent's name. */
 export function statusLabel(agent: Agent): string {
-  if (agent.status === "running") return "running";
-  return agent.exitCode ? `stopped, exit code ${agent.exitCode}` : "stopped";
+  if (agent.status === "running") return agent.report ? LABEL[agent.report.status] : "running";
+  const word = agent.ended ? "ended" : "stopped";
+  return agent.exitCode ? `${word}, exit code ${agent.exitCode}` : word;
 }
 
-/** The line under an agent's name in the left bar. */
-export function oneLine(agent: Agent): string {
-  return agent.status === "running" ? "Running" : "Stopped. Open it to start again.";
+function waitingLine({ reason, tool }: Report): string {
+  if (reason === "failed") return "Stopped on an error";
+  if (reason !== "permission") return "Needs an answer";
+  return tool ? `Needs permission for ${tool}` : "Needs permission";
 }
 
-/** The status glyph of the mock. A ring is the mock's glyph for an agent with no finer status. */
-export function glyph(agent: Agent): "idle" | "stopped" {
-  return agent.status === "running" ? "idle" : "stopped";
+/** The line under an agent's name in the left bar. It never holds text of the conversation. */
+export function oneLine(agent: Agent, clock = localTime): string {
+  if (agent.status !== "running") {
+    return `${agent.ended ? "Ended" : "Stopped"}. Open it to start again.`;
+  }
+  const report = agent.report;
+  if (!report) return "Running";
+  if (report.status === "working") return report.tool ? `Using ${report.tool}` : "Working";
+  if (report.status === "waiting") return waitingLine(report);
+  if (report.status === "done") return `Finished at ${clock(report.since)}`;
+  return report.status === "ended" ? "Ended" : "Ready";
+}
+
+/** What a project tab shows about its agents. */
+export type Tally = { waiting: number; finished: number; working: boolean };
+
+export function tally(agents: Agent[], project: string): Tally {
+  const glyphs = agents.filter((agent) => agent.project === project).map(glyph);
+  const count = (wanted: Glyph) => glyphs.filter((glyph) => glyph === wanted).length;
+  return { waiting: count("waiting"), finished: count("done"), working: count("working") > 0 };
 }

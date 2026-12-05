@@ -207,6 +207,7 @@
     const agent = agents.find((agent) => agent.id === id);
     if (!agent) return;
     agent.status = "stopped";
+    agent.ended = true;
     agent.exitCode = ended.code;
     if (!ended.failure) return;
     // A new agent whose Claude Code never ran has nothing to keep. A saved agent stays.
@@ -217,6 +218,7 @@
   async function restart(agent: Agent) {
     const { id } = agent;
     agent.status = "running";
+    agent.report = null;
     // The talk bar appears now, and the pane must have its final size before the start.
     await tick();
     const pane = panes[id];
@@ -317,13 +319,18 @@
     });
     void store.storeProblem().then((known) => (unsaved = known));
     const watching = store.onStoreProblem((now) => (unsaved = now));
+    // The hooks of each agent report its status to the core, and the core sends it here.
+    const reporting = pty.onStatus(({ id, status }) => {
+      const agent = agents.find((agent) => agent.id === id);
+      if (agent) agent.report = status;
+    });
     // Files dropped anywhere on the window are typed into the open agent as paths.
     const listening = getCurrentWebview().onDragDropEvent(({ payload }) => {
       if (payload.type !== "drop" || !open || !running) return;
       live.get(open.id)?.session?.drop(payload.paths);
       panes[open.id]?.scrollToBottom();
     });
-    return () => [listening, watching].forEach((on) => void on.then((unlisten) => unlisten()));
+    return () => [listening, watching, reporting].forEach((on) => void on.then((unlisten) => unlisten()));
   });
 </script>
 
