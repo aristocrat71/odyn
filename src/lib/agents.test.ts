@@ -1,6 +1,6 @@
 // @ts-expect-error bun has the test runner built in, and its types are not installed
 import { expect, test } from "bun:test";
-import { agentOf, glyph, meta, oneLine, statusLabel, tally } from "./agents";
+import { agentOf, glyph, meta, oneLine, startLabel, statusLabel, tally } from "./agents";
 import type { Agent, Details, Report } from "./agents";
 
 const info = {
@@ -9,6 +9,7 @@ const info = {
   name: "ash",
   folder: "/Users/owner/code/odyn",
   created_at: "2026-12-04T10:15:00Z",
+  resumable: false,
 };
 
 test("a running session becomes a running agent", () => {
@@ -22,6 +23,7 @@ test("a running session becomes a running agent", () => {
     status: "running",
     ended: false,
     exitCode: null,
+    resumable: false,
     report: null,
     details: null,
   });
@@ -37,6 +39,16 @@ test("a saved session that has not started is a stopped agent", () => {
   expect(statusLabel(agent)).toBe("stopped");
   expect(oneLine(agent)).toBe("Stopped. Open it to start again.");
   expect(glyph(agent)).toBe("stopped");
+  expect(startLabel(agent)).toBe("Start again");
+});
+
+test("an agent with a known conversation offers Resume, as in the mock", () => {
+  const saved = agentOf({ ...info, resumable: true, state: { type: "stopped" } });
+  expect(startLabel(saved)).toBe("Resume");
+  expect(oneLine(saved)).toBe("Stopped. Open it to resume.");
+  const ended = agentOf({ ...info, resumable: true, state: { type: "exited", code: 0 } });
+  expect(startLabel(ended)).toBe("Resume");
+  expect(oneLine(ended)).toBe("Ended. Open it to resume.");
 });
 
 test("a session whose program ended is an ended agent with its exit code", () => {

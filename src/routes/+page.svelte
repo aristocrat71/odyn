@@ -10,7 +10,7 @@
   import TalkBar from "$lib/TalkBar.svelte";
   import WaitingPanel from "$lib/WaitingPanel.svelte";
   import Wall from "$lib/Wall.svelte";
-  import { agentOf, glyph, statusLabel, type Agent } from "$lib/agents";
+  import { agentOf, glyph, startLabel, statusLabel, type Agent } from "$lib/agents";
   import { nextWaiting, waitingList } from "$lib/attention";
   import * as store from "$lib/projects";
   import Terminal from "$lib/terminal/Terminal.svelte";
@@ -26,6 +26,9 @@
       "Claude Code did not start: your login shell found a claude command, but could not run it.",
   };
 
+  const RESUME_FAILED = (name: string) =>
+    `Claude Code could not resume the conversation of ${name}. Its terminal shows the reason: the conversation may no longer exist. You can start a new conversation in ${name}.`;
+
   /** The page's side of an agent. Output waits in `queue` until the pane can take it. */
   type Live = { session?: pty.Session; ready: boolean; queue: Uint8Array[] };
 
@@ -37,8 +40,9 @@
   let agents = $state<Agent[]>([]);
   /** The agent that is open full screen. Null shows the wall. */
   let openId = $state<string | null>(null);
-  /** A sentence about something that failed, and the project to start an agent in again. */
-  let problem = $state<{ sentence: string; retry?: string } | null>(null);
+  /** A sentence about something that failed. `retry`: the project to start a new agent in.
+   * `fresh`: the agent whose conversation could not be resumed, to start again. */
+  let problem = $state<{ sentence: string; retry?: string; fresh?: string } | null>(null);
   /** Why nothing is saved now. It shows until the cause is gone. */
   let unsaved = $state<store.StoreProblem | null>(null);
   /** The project or agent whose name panel shows, and the element the panel hangs under. */
@@ -208,8 +212,8 @@
   }
 
   /** Shows why a start failed, on the wall of the agent's project. `again` offers a new agent. */
-  function fail(sentence: string, inProject: string, again = true) {
-    problem = { sentence, retry: again ? inProject : undefined };
+  function fail(sentence: string, inProject: string, again = true, fresh?: string) {
+    problem = { sentence, retry: again ? inProject : undefined, fresh };
     if (inProject === projectId) openId = null;
   }
 
@@ -233,13 +237,22 @@
     agent.status = "stopped";
     agent.ended = true;
     agent.exitCode = ended.code;
+    if (ended.resume_failed) fail(RESUME_FAILED(agent.name), agent.project, false, id);
     if (!ended.failure) return;
     // A new agent whose Claude Code never ran has nothing to keep. A saved agent stays.
     if (fresh) close(id);
     fail(FAILURES[ended.failure], agent.project, fresh);
   }
 
-  async function restart(agent: Agent) {
+  /** Opens a stopped agent large and starts Claude Code in it. A hidden pane has no size. */
+  function startIn(agent: Agent, resume = agent.resumable) {
+    problem = null;
+    openAgent(agent.id);
+    return restart(agent, resume);
+  }
+
+  /** Starts Claude Code in a stopped agent: with its conversation, or with a new one. */
+  async function restart(agent: Agent, resume = agent.resumable) {
     const { id } = agent;
     agent.status = "running";
     agent.report = null;
@@ -253,12 +266,14 @@
     const onOutput = (bytes: Uint8Array) => write(id, bytes);
     const onExit = (ended: pty.Ended) => exited(id, ended);
     try {
-      mine.session = await pty.restartClaude(id, pane.size(), onOutput, onExit);
+      const begin = resume ? pty.resumeClaude : pty.restartClaude;
+      mine.session = await begin(id, pane.size(), onOutput, onExit);
       // The window can change size while Claude Code starts.
       resized(id, pane.size());
     } catch (error) {
       agent.status = "stopped";
-      fail(String(error), agent.project, false);
+      // A resume that could not even begin also offers a new conversation.
+      fail(String(error), agent.project, false, resume ? id : undefined);
     }
   }
 
@@ -360,7 +375,12 @@
       live.get(open.id)?.session?.drop(payload.paths);
       panes[open.id]?.scrollToBottom();
     });
-    const all = [listening, watching, reporting, detailing];
+    // The first hook of a new conversation makes its agent resumable.
+    const resuming = pty.onResumable((id) => {
+      const agent = agents.find((agent) => agent.id === id);
+      if (agent) agent.resumable = true;
+    });
+    const all = [listening, watching, reporting, detailing, resuming];
     return () => all.forEach((on) => void on.then((unlisten) => unlisten()));
   });
 </script>
@@ -412,7 +432,7 @@
           <span class="st {glyph(agent)}" aria-hidden="true"></span>{statusLabel(agent)}
         </span>
         {#if !running}
-          <button class="btn" onclick={() => restart(agent)}>Start again</button>
+          <button class="btn" onclick={() => restart(agent)}>{startLabel(agent)}</button>
         {/if}
         <button class="btn" onclick={() => (openId = null)}>Back</button>
         <AgentMeta {agent} />
@@ -420,14 +440,18 @@
     {:else}
       {#if problem && (problem.retry ?? projectId) === projectId}
         {@const retry = problem.retry}
+        {@const fresh = agents.find((agent) => agent.id === problem?.fresh)}
         <div class="empty" role="alert">
           <p>{problem.sentence}</p>
           {#if retry}
             <button class="btn" onclick={() => create(retry)}>Try again</button>
           {/if}
+          {#if fresh && fresh.status !== "running"}
+            <button class="btn" onclick={() => startIn(fresh, false)}>Start again</button>
+          {/if}
         </div>
       {/if}
-      <Wall agents={here} onopen={openAgent}>
+      <Wall agents={here} onopen={openAgent} onstart={(agent) => startIn(agent)}>
         {#snippet empty()}
           {#if problem?.retry !== projectId}
             <div class="empty" role="status">

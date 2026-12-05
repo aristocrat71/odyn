@@ -34,6 +34,8 @@ export type Agent = {
   /** True when the program ended by itself, and Odyn did not stop it. */
   ended: boolean;
   exitCode: number | null;
+  /** True when Odyn knows the agent's conversation, so a new start can continue it. */
+  resumable: boolean;
   report: Report | null;
   /** Null until the status line of the agent's Claude Code has run. */
   details: Details | null;
@@ -51,6 +53,7 @@ export function agentOf(info: SessionInfo): Agent {
     status: running ? "running" : "stopped",
     ended: exited !== null,
     exitCode: exited ? exited.code : null,
+    resumable: info.resumable,
     report: null,
     details: null,
   };
@@ -93,6 +96,11 @@ export function statusLabel(agent: Agent): string {
   return agent.exitCode ? `${word}, exit code ${agent.exitCode}` : word;
 }
 
+/** The button of an agent whose program does not run. "Start again" is a new conversation. */
+export function startLabel(agent: Agent): "Resume" | "Start again" {
+  return agent.resumable ? "Resume" : "Start again";
+}
+
 function waitingLine({ reason, tool }: Report): string {
   if (reason === "failed") return "Stopped on an error";
   if (reason !== "permission") return "Needs an answer";
@@ -102,7 +110,8 @@ function waitingLine({ reason, tool }: Report): string {
 /** The line under an agent's name in the left bar. It never holds text of the conversation. */
 export function oneLine(agent: Agent, clock = localTime): string {
   if (agent.status !== "running") {
-    return `${agent.ended ? "Ended" : "Stopped"}. Open it to start again.`;
+    const next = agent.resumable ? "resume" : "start again";
+    return `${agent.ended ? "Ended" : "Stopped"}. Open it to ${next}.`;
   }
   const report = agent.report;
   if (!report) return "Running";

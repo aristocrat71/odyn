@@ -13,7 +13,7 @@ const report = (status: Report["status"], minute: number): Report => ({
 
 /** A running agent. `minute` is when it began to wait. Without it, the agent works. */
 function agent(id: string, project: string, minute?: number): Agent {
-  const info = { id, project, name: id, folder: "/code", created_at: at(0) };
+  const info = { id, project, name: id, folder: "/code", created_at: at(0), resumable: false };
   const made = agentOf({ ...info, state: { type: "running" } });
   made.report = minute === undefined ? report("working", 0) : report("waiting", minute);
   return made;

@@ -1,15 +1,22 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import AgentMeta from "$lib/AgentMeta.svelte";
-  import { glyph, statusLabel, type Agent } from "$lib/agents";
+  import { glyph, startLabel, statusLabel, type Agent } from "$lib/agents";
 
   type Props = {
     agents: Agent[];
     onopen: (id: string) => void;
+    /** The owner asks to resume a stopped agent, or to start it again. */
+    onstart: (agent: Agent) => void;
     /** What shows when there is no agent. */
     empty: Snippet;
   };
-  let { agents, onopen, empty }: Props = $props();
+  let { agents, onopen, onstart, empty }: Props = $props();
+
+  function start(event: MouseEvent, agent: Agent) {
+    event.stopPropagation();
+    onstart(agent);
+  }
 </script>
 
 <!-- The wall of the mock, with its tiles. The live terminals in the tiles come in Step 2.11. -->
@@ -24,6 +31,9 @@
           <span class="tst">
             <span class="st {glyph(agent)}" aria-hidden="true"></span>{statusLabel(agent)}
           </span>
+          {#if agent.status !== "running"}
+            <button class="btn" onclick={(event) => start(event, agent)}>{startLabel(agent)}</button>
+          {/if}
           <AgentMeta {agent} />
         </header>
         <div class="term"><div class="embed">Open the agent to see its terminal.</div></div>

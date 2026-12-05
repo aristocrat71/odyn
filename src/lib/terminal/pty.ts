@@ -13,6 +13,8 @@ export type SessionInfo = {
   created_at: string;
   /** `stopped`: no program runs, and none has ended by itself. A saved session starts so. */
   state: { type: "running" } | { type: "stopped" } | { type: "exited"; code: number | null };
+  /** True when the core knows the session's conversation of Claude Code. */
+  resumable: boolean;
 };
 
 export type Session = {
@@ -36,7 +38,12 @@ function call(command: string, args: Record<string, unknown>) {
 }
 
 /** How a session ended. `code` is null after a signal. `failure`: Claude Code never started. */
-export type Ended = { code: number | null; failure: "not-found" | "not-runnable" | null };
+export type Ended = {
+  code: number | null;
+  failure: "not-found" | "not-runnable" | null;
+  /** Claude Code was asked to continue a conversation, and refused it. */
+  resume_failed: boolean;
+};
 
 /** Opens the system folder picker. Gives null when the owner cancels. */
 export function pickFolder(start?: string): Promise<string | null> {
@@ -66,6 +73,11 @@ export function startClaude(project: string, size: Size, onOutput: OnOutput, onE
 /** Starts Claude Code in a session with no running program, in the same folder. */
 export function restartClaude(id: string, size: Size, onOutput: OnOutput, onExit: OnExit) {
   return start("pty_restart", { id, ...size }, onOutput, onExit);
+}
+
+/** Starts Claude Code in a stopped session, with the session's saved conversation continued. */
+export function resumeClaude(id: string, size: Size, onOutput: OnOutput, onExit: OnExit) {
+  return start("pty_resume", { id, ...size }, onOutput, onExit);
 }
 
 /** Renames a session. A rejection carries a sentence, for example that the name is in use. */
@@ -102,4 +114,9 @@ export type DetailsChange = { id: string; details: Details | null };
 /** Calls `on` with each change of a session's folder, model or context use. Gives the unlisten. */
 export function onDetails(on: (change: DetailsChange) => void) {
   return listen<DetailsChange>("session-details", (event) => on(event.payload));
+}
+
+/** Calls `on` with the id of a session that became resumable. Gives the unlisten. */
+export function onResumable(on: (id: string) => void) {
+  return listen<{ id: string }>("session-resumable", (event) => on(event.payload.id));
 }
