@@ -1,0 +1,16 @@
+/* Colour tokens and base rules, copied from docs/odyn-ui-mock.html. */
+:root{--bg:#eeecf3;--surface:#f8f7fb;--well:#ffffff;--ink:#1e1b2b;--dim:#5d5970;--line:#cfccdb;--accent:#3346c8;--wait:#9a5200;--ok:#1b7a52;--live:#c2224a;--bubble:#f1eff7;--sans:"Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#17161d;--surface:#201f29;--well:#111016;--ink:#ebe8f2;--dim:#a39fb5;--line:#383645;--accent:#93a4ff;--wait:#ffb84d;--ok:#6fd6a0;--live:#ff6b8b;--bubble:rgb(255 255 255/.07)}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#17161d;--surface:#201f29;--well:#111016;--ink:#ebe8f2;--dim:#a39fb5;--line:#383645;--accent:#93a4ff;--wait:#ffb84d;--ok:#6fd6a0;--live:#ff6b8b;--bubble:rgb(255 255 255/.07)}
+
+/* Terminal colours that the mock has no token for. */
+:root{--term-black:#1e1b2b;--term-white:#cfccdb;--term-bright-white:#f8f7fb;--term-magenta:#8a3fb0;--term-cyan:#0f7285}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--term-black:#383645;--term-white:#ebe8f2;--term-bright-white:#ffffff;--term-magenta:#d19cff;--term-cyan:#6fcfe0}}
+:root[data-theme="dark"]{--term-black:#383645;--term-white:#ebe8f2;--term-bright-white:#ffffff;--term-magenta:#d19cff;--term-cyan:#6fcfe0}
+
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:13px/1.5 var(--sans)}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
