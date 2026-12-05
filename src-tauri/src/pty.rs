@@ -1,9 +1,12 @@
 //! Tauri commands for the terminal pane. The session logic is in `odyn-core`.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
-use odyn_core::{Session, SessionId, Size, default_shell};
+use odyn_core::launch::{self, StartFailure};
+use odyn_core::{Session, SessionId, Size};
+use serde::Serialize;
 use tauri::State;
 use tauri::ipc::{Channel, InvokeResponseBody};
 
@@ -30,24 +33,38 @@ impl Sessions {
     }
 }
 
-/// Starts the default shell. Output arrives on `on_output` as raw bytes, and
-/// the exit code on `on_exit` (null when a signal ended the program).
+/// How a session ended. `code` is null when a signal ended the program, and
+/// `failure` is set when the shell could not start Claude Code at all.
+#[derive(Clone, Serialize)]
+pub struct Ended {
+    code: Option<i32>,
+    failure: Option<StartFailure>,
+}
+
+/// Starts Claude Code in `folder`. Output arrives on `on_output` as raw bytes.
+/// An error is a sentence for the owner.
 #[tauri::command]
 pub fn pty_start(
     sessions: State<Sessions>,
+    folder: String,
     cols: u16,
     rows: u16,
     on_output: Channel<InvokeResponseBody>,
-    on_exit: Channel<Option<i32>>,
+    on_exit: Channel<Ended>,
 ) -> Result<SessionId, String> {
+    let command = launch::claude(Path::new(&folder)).map_err(|error| error.to_string())?;
     let output = move |bytes| {
         let _ = on_output.send(InvokeResponseBody::Raw(bytes));
     };
     let exit = move |exit: odyn_core::Exit| {
-        let _ = on_exit.send(exit.code);
+        let failure = launch::start_failure(exit);
+        let code = exit.code;
+        let _ = on_exit.send(Ended { code, failure });
     };
-    let session = Session::start(default_shell(), Size { rows, cols }, output, exit)
-        .map_err(|error| error.to_string())?;
+    let session = Session::start(command, Size { rows, cols }, output, exit).map_err(|error| {
+        let shell = launch::login_shell();
+        format!("The shell {shell} could not be started: {error}")
+    })?;
     let id = SessionId::generate();
     let mut sessions = sessions.0.lock().unwrap_or_else(PoisonError::into_inner);
     sessions.insert(id, session);
@@ -64,6 +81,16 @@ pub fn pty_write(sessions: State<Sessions>, id: SessionId, data: String) -> Resu
 #[tauri::command]
 pub fn pty_send(sessions: State<Sessions>, id: SessionId, text: String) -> Result<(), String> {
     sessions.with(id, |session| session.send_command(&text))
+}
+
+/// Types the paths of files that were dropped on the window.
+#[tauri::command]
+pub fn pty_drop(
+    sessions: State<Sessions>,
+    id: SessionId,
+    paths: Vec<String>,
+) -> Result<(), String> {
+    sessions.with(id, |session| session.drop_paths(&paths))
 }
 
 #[tauri::command]

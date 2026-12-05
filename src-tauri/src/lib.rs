@@ -15,6 +15,7 @@ pub fn run() {
             pty::pty_start,
             pty::pty_write,
             pty::pty_send,
+            pty::pty_drop,
             pty::pty_resize,
             pty::pty_stop
         ])
