@@ -11,6 +11,8 @@ use crate::pty::{CommandBuilder, Exit};
 /// The exit codes of a shell that could not find, or could not run, a program.
 const NOT_FOUND: i32 = 127;
 const NOT_RUNNABLE: i32 = 126;
+/// The longest id of a conversation that Odyn accepts. Claude Code uses 36 characters.
+const MAX_ID: usize = 128;
 
 /// Variables that describe the terminal Odyn itself was started from, by prefix.
 const FOREIGN_PREFIXES: &[&str] = &[
@@ -120,11 +122,37 @@ pub fn in_login_shell(program: &str, args: &[&str], folder: &Path) -> io::Result
 
 /// Claude Code, started in `folder`. `settings` is a settings file with Odyn's hooks.
 pub fn claude(folder: &Path, settings: Option<&Path>) -> io::Result<CommandBuilder> {
+    claude_with(folder, None, settings)
+}
+
+/// True for text that can be the id of a Claude Code conversation: letters, digits, `-`
+/// and `_`. It starts with a letter or a digit, so it is never read as an option.
+pub fn is_conversation_id(id: &str) -> bool {
+    let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+    let first = id.chars().next().is_some_and(|c| c.is_ascii_alphanumeric());
+    first && id.len() <= MAX_ID && id.chars().all(plain)
+}
+
+/// Claude Code in `folder`, with the conversation `id` continued. Any other text is refused.
+pub fn resume(folder: &Path, id: &str, settings: Option<&Path>) -> io::Result<CommandBuilder> {
+    if !is_conversation_id(id) {
+        let message = "The saved id of the conversation is not an id of Claude Code.";
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, message));
+    }
+    claude_with(folder, Some(id), settings)
+}
+
+fn claude_with(
+    folder: &Path,
+    conversation: Option<&str>,
+    settings: Option<&Path>,
+) -> io::Result<CommandBuilder> {
     let settings = settings.map(|path| path.to_string_lossy());
-    let args: Vec<&str> = settings
+    let mut args: Vec<&str> = conversation
         .iter()
-        .flat_map(|path| ["--settings", path])
+        .flat_map(|id| ["--resume", id])
         .collect();
+    args.extend(settings.iter().flat_map(|path| ["--settings", path]));
     in_login_shell("claude", &args, folder)
 }
 
@@ -143,6 +171,13 @@ pub fn start_failure(exit: Exit) -> Option<StartFailure> {
         Some(NOT_RUNNABLE) => Some(StartFailure::NotRunnable),
         _ => None,
     }
+}
+
+/// Reads the exit of a `resume` command: did Claude Code refuse the conversation? It then
+/// ends with an error code, and none of its hooks has run (`heard` is false).
+pub fn resume_failed(exit: Exit, heard: bool) -> bool {
+    let error = exit.code.is_some_and(|code| code != 0);
+    error && !heard && start_failure(exit).is_none()
 }
 
 #[cfg(test)]
@@ -225,6 +260,75 @@ mod tests {
             .to_string_lossy()
             .into_owned();
         assert!(!script.contains("--settings"), "{script}");
+    }
+
+    /// The shell script of a command, or its arguments joined on Windows.
+    fn script(command: &CommandBuilder) -> String {
+        let words = command.get_argv().iter().skip(1);
+        let words: Vec<_> = words.map(|word| word.to_string_lossy()).collect();
+        words.join(" ")
+    }
+
+    #[test]
+    fn resume_puts_the_conversation_before_the_quoted_settings_file() {
+        let folder = std::env::temp_dir();
+        let file = Path::new("/Users/o/Library/Application Support/odyn/s.json");
+        let id = "5f1c2e0a-93b7-4d6e-8a1f-0c2d3e4f5a6b";
+        let with = script(&resume(&folder, id, Some(file)).unwrap());
+        if cfg!(unix) {
+            let want = format!(
+                "exec claude --resume {id} --settings '/Users/o/Library/Application Support/odyn/s.json'"
+            );
+            assert!(with.ends_with(&want), "{with}");
+            assert!(with.contains("command -v claude >"), "{with}");
+        }
+        let without = script(&resume(&folder, id, None).unwrap());
+        assert!(
+            without.ends_with(&format!("claude --resume {id}")),
+            "{without}"
+        );
+    }
+
+    #[test]
+    fn resume_refuses_text_that_is_not_an_id() {
+        let folder = std::env::temp_dir();
+        let long = "a".repeat(129);
+        let bad = [
+            "",
+            "--version",
+            "-5f1c",
+            "5f1c 2e0a",
+            "5f1c;id",
+            "$(id)",
+            "`id`",
+            "a'b",
+            "a\"b",
+            "a/b",
+            "a\nb",
+            "5f1c&calc",
+            "é",
+            &long,
+        ];
+        for id in bad {
+            assert!(!is_conversation_id(id), "{id:?} was accepted");
+            let refused = resume(&folder, id, None).unwrap_err();
+            assert_eq!(refused.kind(), io::ErrorKind::InvalidInput, "{id:?}");
+        }
+        for id in ["5f1c2e0a", "5f1c2e0a-claude", "A_b-9", &long[1..]] {
+            assert!(is_conversation_id(id), "{id:?} was refused");
+        }
+    }
+
+    #[test]
+    fn a_resume_failed_when_the_program_ends_with_an_error_and_no_hook_ran() {
+        let failed = |code, heard| resume_failed(Exit { code }, heard);
+        assert!(failed(Some(1), false));
+        assert!(!failed(Some(1), true));
+        assert!(!failed(Some(0), false));
+        assert!(!failed(None, false));
+        // The shell found no claude command: that is a failed start, with its own sentence.
+        assert!(!failed(Some(127), false));
+        assert!(!failed(Some(126), false));
     }
 
     #[test]
