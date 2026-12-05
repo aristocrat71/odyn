@@ -150,3 +150,69 @@ fn closing_one_session_leaves_the_others_running() {
         assert!(running.exit.try_recv().is_err());
     }
 }
+
+#[test]
+fn a_session_that_ends_by_itself_stays_listed_with_its_exit_code() {
+    let registry = Registry::default();
+    let other = create(&registry, WAITS);
+    let ended = create(&registry, "echo ready; exit 3");
+
+    assert_eq!(
+        ended.exit.recv_timeout(TIMEOUT).unwrap(),
+        Exit { code: Some(3) }
+    );
+    let state = RunState::Exited { code: Some(3) };
+    assert_eq!(registry.info(ended.id).unwrap().state, state);
+    assert_eq!(registry.info(other.id).unwrap().state, RunState::Running);
+    assert_eq!(ids(&registry), [other.id, ended.id]);
+}
+
+#[test]
+fn an_ended_session_restarts_with_the_same_id_and_a_running_one_does_not() {
+    let registry = Registry::default();
+    let ended = create(&registry, "echo ready; exit 0");
+    ended.exit.recv_timeout(TIMEOUT).unwrap();
+    let created = registry.info(ended.id).unwrap();
+
+    let (tx, output) = mpsc::channel();
+    let on_output = move |bytes| {
+        let _ = tx.send(bytes);
+    };
+    let again = registry.restart(ended.id, shell(WAITS), SIZE, on_output, |_| {});
+    let again = again.unwrap();
+    assert_eq!(again.id, ended.id);
+    assert_eq!(again.created_at, created.created_at);
+    assert_eq!(again.state, RunState::Running);
+    assert_eq!(registry.list(), [again]);
+    assert!(output.recv_timeout(TIMEOUT).is_ok());
+
+    let busy = registry.restart(ended.id, shell(WAITS), SIZE, |_| {}, |_| {});
+    assert!(busy.is_err());
+    let unknown = SessionId::generate();
+    assert!(
+        registry
+            .restart(unknown, shell(WAITS), SIZE, |_| {}, |_| {})
+            .is_err()
+    );
+}
+
+#[test]
+fn closing_all_sessions_stops_every_program() {
+    let registry = Registry::default();
+    let sessions = [create(&registry, WAITS), create(&registry, WAITS)];
+    let pids = sessions.each_ref().map(|running| running.pid(&registry));
+
+    registry.close_all();
+    assert!(registry.list().is_empty());
+    pids.into_iter().for_each(wait_until_gone);
+}
+
+#[test]
+fn dropping_the_registry_stops_every_program() {
+    let registry = Registry::default();
+    let running = create(&registry, WAITS);
+    let pid = running.pid(&registry);
+
+    drop(registry);
+    wait_until_gone(pid);
+}
