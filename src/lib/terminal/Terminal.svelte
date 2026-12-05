@@ -3,8 +3,10 @@
   import { Terminal } from "@xterm/xterm";
   import { FitAddon } from "@xterm/addon-fit";
   import { Unicode11Addon } from "@xterm/addon-unicode11";
+  import { WebLinksAddon } from "@xterm/addon-web-links";
   import { WebglAddon } from "@xterm/addon-webgl";
   import "@xterm/xterm/css/xterm.css";
+  import { webUrl } from "./links";
   import { fontFamily, readTheme } from "./theme";
 
   type Props = {
@@ -12,8 +14,10 @@
     onresize?: (cols: number, rows: number) => void;
     /** What the terminal itself answers to the program, such as a cursor position report. */
     onreply?: (data: string) => void;
+    /** The owner clicked an http or https link in the output. */
+    onlink?: (url: string) => void;
   };
-  let { onready, onresize, onreply }: Props = $props();
+  let { onready, onresize, onreply, onlink }: Props = $props();
 
   const FONT_SIZE = 13;
   const BOLD = 600;
@@ -66,6 +70,12 @@
     event.preventDefault();
   }
 
+  // A drag that ends on a link is a selection, not a click.
+  function openLink(_event: MouseEvent, link: string) {
+    const url = webUrl(link);
+    if (url && !term?.hasSelection()) onlink?.(url);
+  }
+
   // xterm focuses its hidden textarea on every click. A disabled one cannot take focus.
   function lockInput(t: Terminal) {
     if (!t.textarea) return;
@@ -93,6 +103,8 @@
       theme: readTheme(),
       // The pane never has focus, and without this the cursor would be an outline.
       cursorInactiveStyle: "block",
+      // Links that the program marks itself (OSC 8). Without this, xterm asks and opens a window.
+      linkHandler: { activate: openLink },
       allowProposedApi: true,
     });
     term = t;
@@ -102,6 +114,8 @@
     // Unicode 11 widths make emoji two cells wide, as other terminals do.
     t.loadAddon(new Unicode11Addon());
     t.unicode.activeVersion = "11";
+    // Finds plain web addresses in the output.
+    t.loadAddon(new WebLinksAddon(openLink));
     t.attachCustomKeyEventHandler(() => false);
     // No key reaches xterm, so this data is only what xterm answers by itself.
     t.onData((data) => onreply?.(data));

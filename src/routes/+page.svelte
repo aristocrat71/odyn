@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, tick } from "svelte";
+  import { openUrl } from "@tauri-apps/plugin-opener";
   import TalkBar from "$lib/TalkBar.svelte";
   import Terminal from "$lib/terminal/Terminal.svelte";
   import { paneKey, platformOf } from "$lib/terminal/keys";
@@ -117,6 +118,7 @@
       bind:this={pane}
       onresize={(cols, rows) => session?.resize(cols, rows)}
       onreply={(data) => session?.write(data)}
+      onlink={(url) => openUrl(url).catch((error) => console.warn("open link", error))}
     />
     {#if status === "idle"}
       <!-- The mock's empty project. It covers the pane until an agent runs. -->
