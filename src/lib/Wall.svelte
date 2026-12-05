@@ -18,7 +18,7 @@
     {#each agents as agent (agent.id)}
       {@const name = agent.name}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-      <article class="tile" aria-label="Agent {name}" onclick={() => onopen(agent.id)}>
+      <article class="tile {glyph(agent)}" aria-label="Agent {name}" onclick={() => onopen(agent.id)}>
         <header>
           <button class="tnm" title="Open {name}">{name}</button>
           <span class="tst">
@@ -53,6 +53,15 @@
   }
   .tile:hover {
     border-color: var(--dim);
+  }
+  .tile.waiting {
+    border-color: var(--wait);
+  }
+  .waiting > header {
+    background: color-mix(in srgb, var(--wait) 14%, var(--surface));
+  }
+  .waiting .tst {
+    color: var(--wait);
   }
   header {
     display: flex;

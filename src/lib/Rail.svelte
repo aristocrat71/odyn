@@ -32,8 +32,9 @@
   <div class="rlist">
     {#each agents as agent (agent.id)}
       {@const name = agent.name}
+      {@const line = oneLine(agent)}
       <button
-        class="rs"
+        class="rs {glyph(agent)}"
         class:on={agent.id === openId}
         aria-label="{name}, {statusLabel(agent)}. Open large."
         onclick={() => onopen(agent.id)}
@@ -41,7 +42,7 @@
       >
         <span class="st {glyph(agent)}" aria-hidden="true"></span>
         <b>{name}</b>
-        <small>{oneLine(agent)}</small>
+        <small title={line}>{line}</small>
         <AgentMeta {agent} />
       </button>
     {:else}
@@ -124,6 +125,9 @@
     font-size: 12px;
     white-space: nowrap;
     text-overflow: ellipsis;
+  }
+  .rs.waiting small {
+    color: var(--wait);
   }
   .rs :global(.meta) {
     grid-column: 2;
