@@ -64,7 +64,7 @@ pub fn pty_start(
         .map_err(shell_error)
 }
 
-/// Starts Claude Code again in a session whose program has ended, in the same folder.
+/// Starts Claude Code in a session with no running program, in the same folder.
 #[tauri::command]
 pub fn pty_restart(
     registry: State<Registry>,
@@ -134,4 +134,12 @@ pub fn pty_resize(
 #[tauri::command]
 pub fn pty_stop(registry: State<Registry>, id: SessionId) {
     registry.close(id);
+}
+
+/// Stops every program and gives the sessions, all stopped. A page that loads calls
+/// this: after a reload it cannot show the output of a program that still runs.
+#[tauri::command]
+pub fn pty_stop_all(registry: State<Registry>) -> Vec<SessionInfo> {
+    registry.stop_all();
+    registry.list()
 }

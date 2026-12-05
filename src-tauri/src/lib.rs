@@ -1,6 +1,7 @@
 mod folder;
 mod project;
 mod pty;
+mod store;
 
 use odyn_core::Registry;
 use tauri::{Manager, RunEvent, WindowEvent};
@@ -10,7 +11,10 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .manage(Registry::default())
+        .setup(|app| {
+            app.manage(store::open(app)?);
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             folder::pick_folder,
             project::project_add,
@@ -25,7 +29,10 @@ pub fn run() {
             pty::pty_send,
             pty::pty_drop,
             pty::pty_resize,
-            pty::pty_stop
+            pty::pty_stop,
+            pty::pty_stop_all,
+            store::store_problem,
+            store::store_set_aside
         ])
         // Odyn has one window, so a closed window stops every program.
         .on_window_event(|window, event| {
