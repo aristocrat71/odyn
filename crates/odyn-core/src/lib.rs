@@ -12,6 +12,7 @@ pub mod pty;
 pub mod registry;
 pub mod session;
 pub mod socket;
+pub mod status;
 pub mod store;
 pub mod timestamp;
 
