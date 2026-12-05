@@ -2481,6 +2481,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "odyn-cli"
+version = "0.1.0"
+dependencies = [
+ "odyn-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "odyn-core"
 version = "0.1.0"
 dependencies = [

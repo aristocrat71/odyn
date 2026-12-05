@@ -6,6 +6,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Event, SessionId};
 
+/// The variable with Odyn's id of the pane. Odyn sets it on the agent, and hooks inherit it.
+pub const SESSION_ENV: &str = "ODYN_SESSION_ID";
+/// The variable with the project of the pane. A `session_started` event needs it.
+pub const PROJECT_ENV: &str = "ODYN_PROJECT_ID";
+
 /// The largest message, in bytes. An event is a few hundred bytes.
 pub const MAX_BYTES: usize = 16 * 1024;
 
