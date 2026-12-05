@@ -1,7 +1,16 @@
 // The frontend side of the commands in src-tauri/src/pty.rs.
 import { Channel, invoke } from "@tauri-apps/api/core";
 
+/** What the core knows about a session. `created_at` is UTC, as RFC 3339 text. */
+export type SessionInfo = {
+  id: string;
+  folder: string;
+  created_at: string;
+  state: { type: "running" } | { type: "exited"; code: number | null };
+};
+
 export type Session = {
+  info: SessionInfo;
   /** Sends key bytes. */
   write(data: string): void;
   /** Sends a talk bar command: one bracketed paste, then Enter. */
@@ -9,8 +18,11 @@ export type Session = {
   /** Types the paths of dropped files, with no Enter. */
   drop(paths: string[]): void;
   resize(cols: number, rows: number): void;
-  stop(): void;
 };
+
+type Size = { cols: number; rows: number };
+type OnOutput = (bytes: Uint8Array) => void;
+type OnExit = (ended: Ended) => void;
 
 // A call can fail after the program has ended. That is not worth more than a log line.
 function call(command: string, args: Record<string, unknown>) {
@@ -25,22 +37,37 @@ export function pickFolder(start?: string): Promise<string | null> {
   return invoke<string | null>("pick_folder", { start });
 }
 
-/** Starts Claude Code in `folder`. A rejection carries a sentence for the owner. */
-export async function startClaude(
-  folder: string,
-  size: { cols: number; rows: number },
-  onOutput: (bytes: Uint8Array) => void,
-  onExit: (ended: Ended) => void,
-): Promise<Session> {
+async function start(command: string, args: object, onOutput: OnOutput, onExit: OnExit) {
   const output = new Channel<ArrayBuffer>((bytes) => onOutput(new Uint8Array(bytes)));
   const exit = new Channel<Ended>(onExit);
-  const args = { folder, ...size, onOutput: output, onExit: exit };
-  const id = await invoke<string>("pty_start", args);
-  return {
+  const info = await invoke<SessionInfo>(command, { ...args, onOutput: output, onExit: exit });
+  const id = info.id;
+  const session: Session = {
+    info,
     write: (data) => call("pty_write", { id, data }),
     send: (text) => call("pty_send", { id, text }),
     drop: (paths) => call("pty_drop", { id, paths }),
     resize: (cols, rows) => call("pty_resize", { id, cols, rows }),
-    stop: () => call("pty_stop", { id }),
   };
+  return session;
+}
+
+/** Starts Claude Code in `folder` as a new session. A rejection carries a sentence for the owner. */
+export function startClaude(folder: string, size: Size, onOutput: OnOutput, onExit: OnExit) {
+  return start("pty_start", { folder, ...size }, onOutput, onExit);
+}
+
+/** Starts Claude Code again in a session that has ended, in the same folder. */
+export function restartClaude(id: string, size: Size, onOutput: OnOutput, onExit: OnExit) {
+  return start("pty_restart", { id, ...size }, onOutput, onExit);
+}
+
+/** Every session the core holds, oldest first. */
+export function listSessions(): Promise<SessionInfo[]> {
+  return invoke<SessionInfo[]>("pty_list");
+}
+
+/** Stops the session's program and removes the session. The others stay. */
+export function closeSession(id: string) {
+  call("pty_stop", { id });
 }

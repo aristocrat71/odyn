@@ -1,7 +1,7 @@
 mod folder;
 mod pty;
 
-use pty::Sessions;
+use odyn_core::Registry;
 use tauri::{Manager, RunEvent, WindowEvent};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -9,10 +9,12 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .manage(Sessions::default())
+        .manage(Registry::default())
         .invoke_handler(tauri::generate_handler![
             folder::pick_folder,
             pty::pty_start,
+            pty::pty_restart,
+            pty::pty_list,
             pty::pty_write,
             pty::pty_send,
             pty::pty_drop,
@@ -22,7 +24,7 @@ pub fn run() {
         // Odyn has one window, so a closed window ends every session.
         .on_window_event(|window, event| {
             if let WindowEvent::Destroyed = event {
-                window.state::<Sessions>().stop_all();
+                window.state::<Registry>().close_all();
             }
         })
         .build(tauri::generate_context!())
@@ -30,7 +32,7 @@ pub fn run() {
         // Tauri exits the process without dropping its state, so stop here too.
         .run(|app, event| {
             if let RunEvent::Exit = event {
-                app.state::<Sessions>().stop_all();
+                app.state::<Registry>().close_all();
             }
         });
 }

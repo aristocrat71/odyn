@@ -1,37 +1,13 @@
-//! Tauri commands for the terminal pane. The session logic is in `odyn-core`.
+//! Tauri commands for the sessions. The sessions and their logic are in `odyn-core`.
 
-use std::collections::HashMap;
+use std::io;
 use std::path::Path;
-use std::sync::{Mutex, PoisonError};
 
 use odyn_core::launch::{self, StartFailure};
-use odyn_core::{Session, SessionId, Size};
+use odyn_core::{Exit, Registry, Session, SessionId, SessionInfo, Size};
 use serde::Serialize;
 use tauri::State;
 use tauri::ipc::{Channel, InvokeResponseBody};
-
-/// Every running session. Removing a session stops its program.
-#[derive(Default)]
-pub struct Sessions(Mutex<HashMap<SessionId, Session>>);
-
-impl Sessions {
-    pub fn stop_all(&self) {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clear();
-    }
-
-    fn with<T>(
-        &self,
-        id: SessionId,
-        f: impl FnOnce(&Session) -> std::io::Result<T>,
-    ) -> Result<T, String> {
-        let sessions = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let session = sessions.get(&id).ok_or("no such session")?;
-        f(session).map_err(|error| error.to_string())
-    }
-}
 
 /// How a session ended. `code` is null when a signal ended the program, and
 /// `failure` is set when the shell could not start Claude Code at all.
@@ -41,70 +17,110 @@ pub struct Ended {
     failure: Option<StartFailure>,
 }
 
-/// Starts Claude Code in `folder`. Output arrives on `on_output` as raw bytes.
-/// An error is a sentence for the owner.
+fn send_output(channel: Channel<InvokeResponseBody>) -> impl FnMut(Vec<u8>) + Send + 'static {
+    move |bytes| {
+        let _ = channel.send(InvokeResponseBody::Raw(bytes));
+    }
+}
+
+fn send_exit(channel: Channel<Ended>) -> impl FnOnce(Exit) + Send + 'static {
+    move |exit| {
+        let failure = launch::start_failure(exit);
+        let code = exit.code;
+        let _ = channel.send(Ended { code, failure });
+    }
+}
+
+fn shell_error(error: io::Error) -> String {
+    let shell = launch::login_shell();
+    format!("The shell {shell} could not be started: {error}")
+}
+
+fn with<T>(
+    registry: &Registry,
+    id: SessionId,
+    f: impl FnOnce(&Session) -> io::Result<T>,
+) -> Result<T, String> {
+    let session = registry.get(id).ok_or("no such session")?;
+    f(&session).map_err(|error| error.to_string())
+}
+
+/// Starts Claude Code in `folder` as a new session. Output arrives on `on_output`
+/// as raw bytes. An error is a sentence for the owner.
 #[tauri::command]
 pub fn pty_start(
-    sessions: State<Sessions>,
+    registry: State<Registry>,
     folder: String,
     cols: u16,
     rows: u16,
     on_output: Channel<InvokeResponseBody>,
     on_exit: Channel<Ended>,
-) -> Result<SessionId, String> {
-    let command = launch::claude(Path::new(&folder)).map_err(|error| error.to_string())?;
-    let output = move |bytes| {
-        let _ = on_output.send(InvokeResponseBody::Raw(bytes));
-    };
-    let exit = move |exit: odyn_core::Exit| {
-        let failure = launch::start_failure(exit);
-        let code = exit.code;
-        let _ = on_exit.send(Ended { code, failure });
-    };
-    let session = Session::start(command, Size { rows, cols }, output, exit).map_err(|error| {
-        let shell = launch::login_shell();
-        format!("The shell {shell} could not be started: {error}")
-    })?;
-    let id = SessionId::generate();
-    let mut sessions = sessions.0.lock().unwrap_or_else(PoisonError::into_inner);
-    sessions.insert(id, session);
-    Ok(id)
+) -> Result<SessionInfo, String> {
+    let folder = Path::new(&folder);
+    let command = launch::claude(folder).map_err(|error| error.to_string())?;
+    let (output, exit) = (send_output(on_output), send_exit(on_exit));
+    registry
+        .create(folder, command, Size { rows, cols }, output, exit)
+        .map_err(shell_error)
+}
+
+/// Starts Claude Code again in a session whose program has ended, in the same folder.
+#[tauri::command]
+pub fn pty_restart(
+    registry: State<Registry>,
+    id: SessionId,
+    cols: u16,
+    rows: u16,
+    on_output: Channel<InvokeResponseBody>,
+    on_exit: Channel<Ended>,
+) -> Result<SessionInfo, String> {
+    let info = registry.info(id).ok_or("no such session")?;
+    let command = launch::claude(&info.folder).map_err(|error| error.to_string())?;
+    let (output, exit) = (send_output(on_output), send_exit(on_exit));
+    registry
+        .restart(id, command, Size { rows, cols }, output, exit)
+        .map_err(shell_error)
+}
+
+#[tauri::command]
+pub fn pty_list(registry: State<Registry>) -> Vec<SessionInfo> {
+    registry.list()
 }
 
 /// Sends key bytes to the session.
 #[tauri::command]
-pub fn pty_write(sessions: State<Sessions>, id: SessionId, data: String) -> Result<(), String> {
-    sessions.with(id, |session| session.write(data.as_bytes()))
+pub fn pty_write(registry: State<Registry>, id: SessionId, data: String) -> Result<(), String> {
+    with(&registry, id, |session| session.write(data.as_bytes()))
 }
 
 /// Sends a talk bar command: one bracketed paste, then Enter.
 #[tauri::command]
-pub fn pty_send(sessions: State<Sessions>, id: SessionId, text: String) -> Result<(), String> {
-    sessions.with(id, |session| session.send_command(&text))
+pub fn pty_send(registry: State<Registry>, id: SessionId, text: String) -> Result<(), String> {
+    with(&registry, id, |session| session.send_command(&text))
 }
 
 /// Types the paths of files that were dropped on the window.
 #[tauri::command]
 pub fn pty_drop(
-    sessions: State<Sessions>,
+    registry: State<Registry>,
     id: SessionId,
     paths: Vec<String>,
 ) -> Result<(), String> {
-    sessions.with(id, |session| session.drop_paths(&paths))
+    with(&registry, id, |session| session.drop_paths(&paths))
 }
 
 #[tauri::command]
 pub fn pty_resize(
-    sessions: State<Sessions>,
+    registry: State<Registry>,
     id: SessionId,
     cols: u16,
     rows: u16,
 ) -> Result<(), String> {
-    sessions.with(id, |session| session.resize(Size { rows, cols }))
+    with(&registry, id, |session| session.resize(Size { rows, cols }))
 }
 
+/// Closes the session: stops its program and removes it. The other sessions stay.
 #[tauri::command]
-pub fn pty_stop(sessions: State<Sessions>, id: SessionId) {
-    let mut sessions = sessions.0.lock().unwrap_or_else(PoisonError::into_inner);
-    sessions.remove(&id);
+pub fn pty_stop(registry: State<Registry>, id: SessionId) {
+    registry.close(id);
 }

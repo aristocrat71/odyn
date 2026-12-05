@@ -5,7 +5,7 @@
   import TalkBar from "$lib/TalkBar.svelte";
   import Terminal from "$lib/terminal/Terminal.svelte";
   import { paneKey, platformOf } from "$lib/terminal/keys";
-  import { pickFolder, startClaude, type Ended, type Session } from "$lib/terminal/pty";
+  import { closeSession, pickFolder, startClaude, type Ended, type Session } from "$lib/terminal/pty";
 
   const platform = platformOf(navigator.platform);
   // Storing projects comes with M2. Until then the app remembers one folder.
@@ -63,6 +63,8 @@
   }
 
   function finish(ended: Ended) {
+    // Until the left bar lists it, a session that has ended is closed at once.
+    if (session) closeSession(session.info.id);
     session = undefined;
     exitCode = ended.code;
     status = ended.failure ? "idle" : "stopped";
@@ -100,7 +102,7 @@
     return () => void listening.then((unlisten) => unlisten());
   });
 
-  onDestroy(() => session?.stop());
+  onDestroy(() => session && closeSession(session.info.id));
 </script>
 
 <svelte:window {onkeydown} />
