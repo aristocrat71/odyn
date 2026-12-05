@@ -3,6 +3,7 @@
 pub mod event;
 pub mod id;
 pub mod launch;
+pub mod name;
 pub mod paste;
 pub mod pty;
 pub mod registry;
@@ -11,6 +12,7 @@ pub mod timestamp;
 
 pub use event::{AttentionReason, Event, EventKind, InputSource, SessionStatus};
 pub use id::{EventId, ProjectId, SessionId};
+pub use name::NameError;
 pub use pty::{CommandBuilder, Exit, Pty, Size};
 pub use registry::{Registry, RunState, SessionInfo};
 pub use session::{Session, default_shell};
