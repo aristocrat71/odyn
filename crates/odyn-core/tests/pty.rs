@@ -20,10 +20,9 @@ impl Output {
         let (tx, chunks) = mpsc::channel();
         thread::spawn(move || {
             let mut buf = [0; 4096];
+            // Keep reading when nobody listens: closing a Windows PTY can wait for its output.
             while let Ok(n @ 1..) = reader.read(&mut buf) {
-                if tx.send(buf[..n].to_vec()).is_err() {
-                    break;
-                }
+                let _ = tx.send(buf[..n].to_vec());
             }
         });
         Self {
@@ -56,13 +55,27 @@ fn strip_escapes(text: &str) -> String {
         match c {
             '\u{1b}' => match chars.next() {
                 Some('[') => while !matches!(chars.next(), Some('@'..='~') | None) {},
-                Some(']') => while !matches!(chars.next(), Some('\u{7}' | '\\') | None) {},
+                Some(']') => skip_title(&mut chars),
                 _ => {}
             },
             _ => out.push(c),
         }
     }
     out
+}
+
+/// Skips a window title. It ends with BEL or ESC \, and on Windows it holds a path.
+fn skip_title(chars: &mut std::str::Chars) {
+    loop {
+        match chars.next() {
+            Some('\u{7}') | None => return,
+            Some('\u{1b}') => {
+                chars.next();
+                return;
+            }
+            _ => {}
+        }
+    }
 }
 
 fn command(program: &str, args: &[&str]) -> CommandBuilder {
@@ -107,7 +120,8 @@ fn a_shell_echoes_back() {
     let mut pty = Pty::spawn(shell(), SIZE).unwrap();
     let mut output = Output::of(&pty);
     pty.write(b"echo odyn-ok\r").unwrap();
-    output.line(|l| l == "odyn-ok");
+    // A shell that was not ready yet prints its prompt in front of the answer.
+    output.line(|l| l.ends_with("odyn-ok") && !l.contains("echo"));
 }
 
 #[cfg(unix)]
@@ -160,6 +174,7 @@ fn stop_leaves_no_process_behind() {
 #[test]
 fn stop_leaves_no_process_behind() {
     let mut pty = Pty::spawn(shell(), SIZE).unwrap();
+    let _output = Output::of(&pty);
     let child = pty.pid().unwrap();
     pty.stop().unwrap();
     assert_gone(child);
@@ -168,6 +183,7 @@ fn stop_leaves_no_process_behind() {
 #[test]
 fn dropping_the_pty_stops_the_program() {
     let pty = Pty::spawn(shell(), SIZE).unwrap();
+    let _output = Output::of(&pty);
     let child = pty.pid().unwrap();
     drop(pty);
     assert_gone(child);
@@ -181,5 +197,6 @@ fn reports_exit_code_3() {
         command("/bin/sh", &["-c", "exit 3"])
     };
     let mut pty = Pty::spawn(exit_3, SIZE).unwrap();
+    let _output = Output::of(&pty);
     assert_eq!(pty.wait().unwrap(), Exit { code: Some(3) });
 }
