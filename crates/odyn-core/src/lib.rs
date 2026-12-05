@@ -1,5 +1,6 @@
 //! Core types and logic for Odyn, shared by the desktop app and the CLI.
 
+pub mod details;
 pub mod event;
 pub mod hooks;
 pub mod id;
@@ -16,6 +17,7 @@ pub mod status;
 pub mod store;
 pub mod timestamp;
 
+pub use details::Details;
 pub use event::{AttentionReason, Event, EventKind, InputSource, SessionStatus};
 pub use id::{EventId, ProjectId, SessionId};
 pub use name::NameError;
