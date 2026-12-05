@@ -1,4 +1,5 @@
 mod folder;
+mod notify;
 mod project;
 mod pty;
 mod store;
@@ -13,6 +14,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             app.manage(store::open(app)?);
+            notify::listen(app);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
