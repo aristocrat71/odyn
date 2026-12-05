@@ -8,9 +8,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use serde::Serialize;
 
 use crate::name;
+use crate::notice::{PROJECT_ENV, SESSION_ENV};
 use crate::pty::{CommandBuilder, Exit, Size};
+use crate::status::{self, Report};
 use crate::store::{self, Saved, SavedSession, Store};
-use crate::{Event, EventKind, Notice, NoticeError};
+use crate::{Event, EventId, EventKind, Notice, NoticeError};
 use crate::{Project, ProjectId, Projects, Refused, Session, SessionId, Timestamp};
 
 /// Whether the program of a session runs. Finer status comes from hooks, later.
@@ -56,6 +58,8 @@ pub struct Reported {
     pub last_event: Option<Event>,
     /// The agent's own id of its conversation, from the newest hook that had one.
     pub agent_session_id: Option<String>,
+    /// The status that the events add up to. Only a session with a program has one.
+    pub status: Option<Report>,
 }
 
 /// Why the projects and sessions are not saved now.
@@ -68,6 +72,7 @@ pub struct StoreProblem {
 }
 
 type Watcher = Box<dyn Fn(Option<&StoreProblem>) + Send>;
+type StatusWatcher = Box<dyn Fn(SessionId, Option<&Report>) + Send>;
 
 #[derive(Default)]
 struct Inner {
@@ -77,6 +82,7 @@ struct Inner {
     store: Option<Store>,
     problem: Option<StoreProblem>,
     watcher: Option<Watcher>,
+    status_watcher: Option<StatusWatcher>,
 }
 
 /// One lock for projects and sessions, so a rule about both sees one state.
@@ -111,6 +117,11 @@ impl Registry {
     /// Calls `watcher` when the store problem changes: a new one, or `None` when it is over.
     pub fn watch_store(&self, watcher: impl Fn(Option<&StoreProblem>) + Send + 'static) {
         lock(&self.inner).watcher = Some(Box::new(watcher));
+    }
+
+    /// Calls `watcher` with each new status of a session, and with `None` when it is cleared.
+    pub fn watch_status(&self, watcher: impl Fn(SessionId, Option<&Report>) + Send + 'static) {
+        lock(&self.inner).status_watcher = Some(Box::new(watcher));
     }
 
     /// Renames a store file that cannot be read, and saves what Odyn holds now in its
@@ -178,7 +189,7 @@ impl Registry {
     pub fn create(
         &self,
         project: ProjectId,
-        command: CommandBuilder,
+        mut command: CommandBuilder,
         size: Size,
         on_output: impl FnMut(Vec<u8>) + Send + 'static,
         on_exit: impl FnOnce(Exit) + Send + 'static,
@@ -196,6 +207,7 @@ impl Registry {
             }
         };
         let name = name::for_session(&inner.names_in(project, None));
+        link(&mut command, id, project);
         let on_exit = self.record_exit(id, 0, on_exit);
         let session = Session::start(command, size, on_output, on_exit)?;
         let info = SessionInfo {
@@ -220,23 +232,28 @@ impl Registry {
     pub fn restart(
         &self,
         id: SessionId,
-        command: CommandBuilder,
+        mut command: CommandBuilder,
         size: Size,
         on_output: impl FnMut(Vec<u8>) + Send + 'static,
         on_exit: impl FnOnce(Exit) + Send + 'static,
     ) -> io::Result<SessionInfo> {
         let mut inner = lock(&self.inner);
-        let entry = inner.entries.iter_mut().find(|entry| entry.info.id == id);
-        let entry =
-            entry.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no such session"))?;
+        let found = inner.entries.iter().position(|entry| entry.info.id == id);
+        let at = found.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no such session"))?;
+        let entry = &mut inner.entries[at];
         if entry.info.state == RunState::Running {
             return Err(io::Error::other("the session is still running"));
         }
         entry.run += 1;
+        link(&mut command, id, entry.info.project);
         let on_exit = self.record_exit(id, entry.run, on_exit);
         entry.session = Some(Arc::new(Session::start(command, size, on_output, on_exit)?));
         entry.info.state = RunState::Running;
-        Ok(entry.info.clone())
+        // What the earlier program reported says nothing about the new one.
+        entry.reported.last_event = None;
+        entry.reported.agent_session_id = None;
+        inner.set_status(at, None);
+        Ok(inner.entries[at].info.clone())
     }
 
     /// Gives the session another name. A name of another session in its project is refused.
@@ -278,18 +295,41 @@ impl Registry {
         let notice = Notice::parse(message)?;
         let id = notice.event.session;
         let mut inner = lock(&self.inner);
-        let entry = inner.entries.iter_mut().find(|entry| entry.info.id == id);
-        let entry = entry.ok_or(NoticeError::NoSuchSession(id))?;
+        let found = inner.entries.iter().position(|entry| entry.info.id == id);
+        let at = found.ok_or(NoticeError::NoSuchSession(id))?;
+        let entry = &mut inner.entries[at];
         if let EventKind::SessionStarted { project, .. } = &notice.event.kind
             && *project != entry.info.project
         {
             return Err(NoticeError::WrongProject);
         }
-        entry.reported.last_event = Some(notice.event);
         if notice.agent_session_id.is_some() {
             entry.reported.agent_session_id = notice.agent_session_id;
         }
+        let running = entry.info.state == RunState::Running;
+        let next = status::after(entry.reported.status.as_ref(), &notice.event);
+        entry.reported.last_event = Some(notice.event);
+        // A hook of a program that Odyn has stopped can still arrive. It gives no status.
+        if let Some(next) = next.filter(|_| running) {
+            inner.set_status(at, Some(next));
+        }
         Ok(())
+    }
+
+    /// Tells the registry that Odyn sent `keys` to the session. Some keys change the
+    /// status, and no hook reports that. See `status::after_keys`.
+    pub fn keys_sent(&self, id: SessionId, keys: &[u8]) {
+        let mut inner = lock(&self.inner);
+        let Some(at) = inner.entries.iter().position(|entry| entry.info.id == id) else {
+            return;
+        };
+        let entry = &inner.entries[at];
+        let now = entry.reported.status.as_ref();
+        let running = entry.info.state == RunState::Running;
+        let next = now.and_then(|now| status::after_keys(now, keys, Timestamp::now()));
+        if let Some(next) = next.filter(|_| running) {
+            inner.set_status(at, Some(next));
+        }
     }
 
     /// What the hooks of a session's agent reported last.
@@ -320,6 +360,7 @@ impl Registry {
         for entry in &mut lock(&self.inner).entries {
             entry.run += 1;
             entry.info.state = RunState::Stopped;
+            entry.reported.status = None;
             stopped.extend(entry.session.take());
         }
         // Stopping waits for each program, so the lock is free by now.
@@ -339,11 +380,7 @@ impl Registry {
         let inner: Weak<Shared> = Arc::downgrade(&self.inner);
         move |exit| {
             if let Some(inner) = inner.upgrade() {
-                let entries = &mut lock(&inner).entries;
-                let entry = entries.iter_mut().find(|entry| entry.info.id == id);
-                if let Some(entry) = entry.filter(|entry| entry.run == run) {
-                    entry.info.state = RunState::Exited { code: exit.code };
-                }
+                lock(&inner).exited(id, run, exit);
             }
             on_exit(exit);
         }
@@ -372,7 +409,45 @@ fn unreadable(store: &Store, error: &store::StoreError) -> StoreProblem {
     }
 }
 
+/// Sets the variables that link the hooks of the program to its session.
+fn link(command: &mut CommandBuilder, id: SessionId, project: ProjectId) {
+    command.env(SESSION_ENV, id.to_string());
+    command.env(PROJECT_ENV, project.to_string());
+}
+
 impl Inner {
+    /// Records the exit of run `run` of a session. An exit with no `SessionEnd` hook
+    /// before it gives the status "ended" too.
+    fn exited(&mut self, id: SessionId, run: u32, exit: Exit) {
+        let found = self.entries.iter().position(|entry| entry.info.id == id);
+        let Some(at) = found.filter(|at| self.entries[*at].run == run) else {
+            return;
+        };
+        self.entries[at].info.state = RunState::Exited { code: exit.code };
+        let event = Event {
+            id: EventId::generate(),
+            session: id,
+            at: Timestamp::now(),
+            kind: EventKind::ProcessExited { code: exit.code },
+        };
+        let next = status::after(self.entries[at].reported.status.as_ref(), &event);
+        if next.is_some() {
+            self.set_status(at, next);
+        }
+    }
+
+    /// Sets the status of the session at `at` and tells the watcher, if it changed.
+    fn set_status(&mut self, at: usize, status: Option<Report>) {
+        let entry = &mut self.entries[at];
+        if entry.reported.status == status {
+            return;
+        }
+        entry.reported.status = status;
+        if let Some(watcher) = &self.status_watcher {
+            watcher(entry.info.id, entry.reported.status.as_ref());
+        }
+    }
+
     fn restore(&mut self, saved: Saved) {
         self.projects = Projects::from(saved.projects);
         let entry = |session: SavedSession| Entry {
