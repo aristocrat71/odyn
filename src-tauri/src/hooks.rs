@@ -1,4 +1,5 @@
-//! Starts Claude Code with Odyn's hooks. The settings file and its rules are in `odyn-core`.
+//! Starts Claude Code with Odyn's hooks and status line command. The settings file and
+//! its rules are in `odyn-core`.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -7,6 +8,7 @@ use odyn_core::CommandBuilder;
 use odyn_core::hooks::{Hooks, PROGRAM};
 use odyn_core::launch;
 use odyn_core::socket::{self, ADDRESS_ENV};
+use odyn_core::statusline;
 use tauri::{App, Manager};
 
 /// What a new Claude Code gets from Odyn, apart from the ids of its session.
@@ -25,7 +27,9 @@ pub fn install(app: &App) -> Launcher {
         let app = std::env::current_exe()?;
         let app = app.canonicalize().unwrap_or(app);
         let cli = app.parent().unwrap_or(Path::new("")).join(PROGRAM);
-        Hooks::install(&folder, &cli)
+        // No session is known here, so a status line of one project gives no space or timer.
+        let owner = statusline::owner(statusline::config_dir().as_deref(), None);
+        Hooks::install(&folder, &cli, owner.as_ref())
     });
     if let Err(error) = &hooks {
         eprintln!("Odyn starts Claude Code without its hooks, so agents show no status: {error}");
