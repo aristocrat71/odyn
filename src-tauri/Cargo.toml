@@ -22,3 +22,5 @@ tauri = { version = "2", features = [] }
 odyn-core = { path = "../crates/odyn-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tauri-plugin-opener = "~2.7"
+tauri-plugin-dialog = "~2.9"
