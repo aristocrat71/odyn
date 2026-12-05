@@ -6,6 +6,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
+use crate::event::{Event, EventKind};
 use crate::pty::{CommandBuilder, Exit};
 
 /// The exit codes of a shell that could not find, or could not run, a program.
@@ -178,6 +179,12 @@ pub fn start_failure(exit: Exit) -> Option<StartFailure> {
 pub fn resume_failed(exit: Exit, heard: bool) -> bool {
     let error = exit.code.is_some_and(|code| code != 0);
     error && !heard && start_failure(exit).is_none()
+}
+
+/// Did the program report a hook that shows the conversation began? A refused resume
+/// still runs the `SessionEnd` hook, so that one does not count.
+pub fn heard(last_event: Option<&Event>) -> bool {
+    last_event.is_some_and(|event| !matches!(event.kind, EventKind::SessionEnded { .. }))
 }
 
 #[cfg(test)]

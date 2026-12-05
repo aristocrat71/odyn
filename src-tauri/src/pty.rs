@@ -49,7 +49,7 @@ fn send_resume_exit(
 ) -> impl FnOnce(Exit) + Send + 'static {
     move |exit| {
         let reported = app.state::<Registry>().reported(id);
-        let heard = reported.is_some_and(|reported| reported.last_event.is_some());
+        let heard = reported.is_some_and(|reported| launch::heard(reported.last_event.as_ref()));
         let _ = channel.send(ended(exit, launch::resume_failed(exit, heard)));
     }
 }

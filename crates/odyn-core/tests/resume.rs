@@ -161,7 +161,7 @@ fn resume_ends_with_an_error(registry: &Registry, id: SessionId, hook: impl FnOn
     hook();
     registry.get(id).unwrap().write(b"\n").unwrap();
     let exit = exit.recv().unwrap();
-    let heard = registry.reported(id).unwrap().last_event.is_some();
+    let heard = launch::heard(registry.reported(id).unwrap().last_event.as_ref());
     launch::resume_failed(exit, heard)
 }
 
@@ -177,6 +177,15 @@ fn a_resume_failed_only_when_no_hook_of_the_new_program_ran() {
     assert!(resume_ends_with_an_error(&registry, ash.id, || {}));
     // The conversation stays known: the owner can try again, or start a new one.
     assert_eq!(conversation(&registry, ash.id).as_deref(), Some(FIRST));
+    // Claude Code runs the SessionEnd hook even when it refuses the conversation.
+    let refused = || hook(&registry, ash.id, ended(), Some(FIRST));
+    assert!(resume_ends_with_an_error(&registry, ash.id, refused));
     let turn = || hook(&registry, ash.id, EventKind::TurnEnded, Some(FIRST));
     assert!(!resume_ends_with_an_error(&registry, ash.id, turn));
+}
+
+fn ended() -> EventKind {
+    EventKind::SessionEnded {
+        reason: "other".into(),
+    }
 }
