@@ -21,7 +21,8 @@
   $effect(() => {
     void text;
     input.style.height = "auto";
-    input.style.height = `${input.scrollHeight}px`;
+    // A hidden bar measures as nothing. Its one row then keeps the right height.
+    if (input.scrollHeight) input.style.height = `${input.scrollHeight}px`;
   });
 
   function onkeydown(event: KeyboardEvent) {
