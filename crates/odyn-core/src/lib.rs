@@ -2,8 +2,10 @@
 
 pub mod event;
 pub mod id;
+pub mod pty;
 pub mod timestamp;
 
 pub use event::{AttentionReason, Event, EventKind, InputSource, SessionStatus};
 pub use id::{EventId, ProjectId, SessionId};
+pub use pty::{CommandBuilder, Exit, Pty, Size};
 pub use timestamp::Timestamp;
