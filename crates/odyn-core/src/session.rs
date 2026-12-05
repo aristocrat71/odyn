@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
+use crate::launch;
 use crate::paste;
 use crate::pty::{CommandBuilder, Exit, Pty, Size};
 
@@ -18,16 +19,7 @@ const EXIT_POLL: Duration = Duration::from_millis(20);
 /// The owner's default shell, started as a login shell in the home folder.
 pub fn default_shell() -> CommandBuilder {
     let mut command = CommandBuilder::new_default_prog();
-    command.env("TERM", "xterm-256color");
-    command.env("COLORTERM", "truecolor");
-    command.env("TERM_PROGRAM", "odyn");
-    // An app started from Finder has no locale, and the shell then breaks UTF-8 text.
-    let has_locale = ["LC_ALL", "LC_CTYPE", "LANG"]
-        .iter()
-        .any(|key| command.get_env(key).is_some_and(|value| !value.is_empty()));
-    if cfg!(target_os = "macos") && !has_locale {
-        command.env("LANG", "en_US.UTF-8");
-    }
+    launch::terminal_env(&mut command);
     command
 }
 

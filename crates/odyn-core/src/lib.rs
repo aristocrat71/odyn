@@ -2,6 +2,7 @@
 
 pub mod event;
 pub mod id;
+pub mod launch;
 pub mod paste;
 pub mod pty;
 pub mod session;
