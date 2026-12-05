@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "identifier": "com.mitul.odyn",
   "build": {
-    "beforeDevCommand": "bun run dev",
+    "beforeDevCommand": "bun scripts/build-cli.js && bun run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "bun run build",
+    "beforeBuildCommand": "bun scripts/build-cli.js release && bun run build",
     "frontendDist": "../build"
   },
   "app": {
