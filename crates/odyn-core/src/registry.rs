@@ -564,6 +564,7 @@ impl Inner {
             version: store::VERSION,
             projects: self.projects.list().to_vec(),
             sessions: self.entries.iter().map(session).collect(),
+            closed: Vec::new(),
         };
         let failed = store.save(&saved).err().map(|error| StoreProblem {
             sentence: format!(

@@ -11,7 +11,9 @@ use serde::{Deserialize, Serialize};
 use crate::{Project, ProjectId, SessionId, Timestamp};
 
 /// The format this code reads and writes. A change that old code cannot read gets a new number.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
+/// The oldest format this code still reads. It is saved again as `VERSION`.
+const OLDEST: u32 = 1;
 
 /// The content of the store file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,6 +24,38 @@ pub struct Saved {
     pub projects: Vec<Project>,
     /// Oldest first.
     pub sessions: Vec<SavedSession>,
+    /// The sessions that the owner closed and can still resume. Newest first.
+    pub closed: Vec<ClosedSession>,
+}
+
+/// A session that is no longer listed. Its conversation can be resumed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClosedSession {
+    pub session: SavedSession,
+    /// In UTC.
+    pub closed_at: Timestamp,
+}
+
+/// Format version 1: it had no closed sessions.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SavedV1 {
+    #[allow(dead_code)]
+    version: u32,
+    projects: Vec<Project>,
+    sessions: Vec<SavedSession>,
+}
+
+impl From<SavedV1> for Saved {
+    fn from(old: SavedV1) -> Self {
+        Self {
+            version: VERSION,
+            projects: old.projects,
+            sessions: old.sessions,
+            closed: Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,7 +89,7 @@ impl fmt::Display for StoreError {
             Self::Format(error) => write!(f, "The file is not in Odyn's format: {error}."),
             Self::Version(version) => write!(
                 f,
-                "The file has format version {version}, and this Odyn reads only version {VERSION}."
+                "The file has format version {version}, and this Odyn reads only versions {OLDEST} to {VERSION}."
             ),
             Self::NoProject(name) => {
                 write!(
@@ -78,16 +112,17 @@ struct Header {
 fn parse(text: &str) -> Result<Saved, StoreError> {
     let format = |error: serde_json::Error| StoreError::Format(error.to_string());
     let header: Header = serde_json::from_str(text).map_err(format)?;
-    if header.version != u64::from(VERSION) {
-        return Err(StoreError::Version(header.version));
-    }
-    let saved: Saved = serde_json::from_str(text).map_err(format)?;
+    let saved: Saved = match header.version {
+        1 => serde_json::from_str::<SavedV1>(text)
+            .map_err(format)?
+            .into(),
+        2 => serde_json::from_str(text).map_err(format)?,
+        other => return Err(StoreError::Version(other)),
+    };
     let known = |id| saved.projects.iter().any(|project| project.id == id);
-    match saved
-        .sessions
-        .iter()
-        .find(|session| !known(session.project))
-    {
+    let closed = saved.closed.iter().map(|closed| &closed.session);
+    let mut all = saved.sessions.iter().chain(closed);
+    match all.find(|session| !known(session.project)) {
         Some(session) => Err(StoreError::NoProject(session.name.clone())),
         None => Ok(saved),
     }
