@@ -37,6 +37,8 @@ pub fn run() {
             pty::pty_drop,
             pty::pty_resize,
             pty::pty_stop,
+            pty::pty_closed,
+            pty::pty_reopen,
             pty::pty_stop_all,
             store::store_problem,
             store::store_set_aside

@@ -95,9 +95,22 @@ export function stopAll(): Promise<SessionInfo[]> {
   return invoke<SessionInfo[]>("pty_stop_all");
 }
 
-/** Stops the session's program and removes the session. The others stay. */
-export function closeSession(id: string) {
-  call("pty_stop", { id });
+/** A closed session that can still be resumed. `closed_at` is UTC, as RFC 3339 text. */
+export type ClosedInfo = { id: string; project: string; name: string; closed_at: string };
+
+/** Stops the session's program and removes the session. Gives the closed sessions after that. */
+export function closeSession(id: string): Promise<ClosedInfo[]> {
+  return invoke<ClosedInfo[]>("pty_stop", { id });
+}
+
+/** The closed sessions that can be resumed, newest first. */
+export function closedSessions(): Promise<ClosedInfo[]> {
+  return invoke<ClosedInfo[]>("pty_closed");
+}
+
+/** Lists a closed session again, stopped. Nothing starts. */
+export function reopenSession(id: string): Promise<SessionInfo> {
+  return invoke<SessionInfo>("pty_reopen", { id });
 }
 
 /** A new status of a session. `status` is null when its program started again. */

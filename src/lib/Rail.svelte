@@ -1,18 +1,23 @@
 <script lang="ts">
   import AgentMeta from "$lib/AgentMeta.svelte";
-  import { glyph, oneLine, statusLabel, type Agent } from "$lib/agents";
+  import { closedLine, glyph, oneLine, statusLabel, type Agent } from "$lib/agents";
+  import type { ClosedInfo } from "$lib/terminal/pty";
 
   type Props = {
     agents: Agent[];
+    /** The closed agents of the open project that can be resumed, newest first. */
+    closed: ClosedInfo[];
     /** The agent that is open full screen. Null on the wall. */
     openId: string | null;
     onwall: () => void;
     oncreate: () => void;
     onopen: (id: string) => void;
+    /** The owner asks to resume a closed agent. */
+    onreopen: (id: string) => void;
     /** The owner asks to rename an agent, with a right click. */
     onedit: (id: string, entry: HTMLElement) => void;
   };
-  let { agents, openId, onwall, oncreate, onopen, onedit }: Props = $props();
+  let { agents, closed, openId, onwall, oncreate, onopen, onreopen, onedit }: Props = $props();
 
   function edit(event: MouseEvent, id: string) {
     event.preventDefault();
@@ -49,6 +54,18 @@
       <p class="rnone">No agents yet.</p>
     {/each}
   </div>
+  {#if closed.length}
+    <div class="rlist">
+      <div class="rhead"><span>Closed</span></div>
+      {#each closed as agent (agent.id)}
+        <button class="rs" aria-label="Resume {agent.name}" onclick={() => onreopen(agent.id)}>
+          <span class="st stopped" aria-hidden="true"></span>
+          <b>{agent.name}</b>
+          <small>{closedLine(agent.closed_at)}</small>
+        </button>
+      {/each}
+    </div>
+  {/if}
 </nav>
 
 <style>
@@ -99,6 +116,14 @@
   .rlist {
     display: grid;
     gap: 2px;
+  }
+  .rhead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-left: 8px;
+    color: var(--dim);
+    font-size: 12px;
   }
   .rs {
     display: grid;
