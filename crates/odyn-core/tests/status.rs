@@ -160,7 +160,10 @@ fn an_exit_with_no_session_end_gives_ended_and_a_restart_clears_it() {
         .restart(id, shell(), SIZE, on_output, |_| {})
         .unwrap();
     assert_eq!(fixture.heard(), None);
-    assert_eq!(registry.reported(id).unwrap(), Default::default());
+    // Only the conversation of the earlier program is still known, for Resume.
+    let reported = registry.reported(id).unwrap();
+    assert_eq!(reported.agent_session_id.as_deref(), Some("abc"));
+    assert_eq!((reported.last_event, reported.status), (None, None));
 
     // A program with no hooks at all still ends as "ended".
     fixture.end_program();

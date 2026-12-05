@@ -33,7 +33,7 @@ pub struct SavedSession {
     pub folder: PathBuf,
     /// In UTC.
     pub created_at: Timestamp,
-    /// The id of the Claude Code conversation, for Resume. Nothing reports it yet.
+    /// The id of the Claude Code conversation, for Resume. The hooks of the agent report it.
     pub claude_session_id: Option<String>,
 }
 

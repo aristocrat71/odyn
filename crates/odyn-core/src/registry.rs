@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use serde::Serialize;
 
 use crate::details::{Details, Update};
+use crate::launch;
 use crate::name;
 use crate::notice::{Message, PROJECT_ENV, SESSION_ENV};
 use crate::pty::{CommandBuilder, Exit, Size};
@@ -41,6 +42,8 @@ pub struct SessionInfo {
     /// When the session was created, in UTC. A restart does not change it.
     pub created_at: Timestamp,
     pub state: RunState,
+    /// True when Odyn knows the conversation of the session, so a new program can continue it.
+    pub resumable: bool,
 }
 
 struct Entry {
@@ -53,11 +56,12 @@ struct Entry {
     reported: Reported,
 }
 
-/// The newest report of a session's agent. It is not saved.
+/// The newest report of a session's agent. Only `agent_session_id` is saved.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Reported {
     pub last_event: Option<Event>,
-    /// The agent's own id of its conversation, from the newest hook that had one.
+    /// The agent's own id of its conversation, from the newest hook that had one. It
+    /// stays when the program ends or starts again, and after a restart of the app.
     pub agent_session_id: Option<String>,
     /// The status that the events add up to. Only a session with a program has one.
     pub status: Option<Report>,
@@ -77,6 +81,7 @@ pub struct StoreProblem {
 type Watcher = Box<dyn Fn(Option<&StoreProblem>) + Send>;
 type StatusWatcher = Box<dyn Fn(SessionId, Option<&Report>) + Send>;
 type DetailsWatcher = Box<dyn Fn(SessionId, Option<&Details>) + Send>;
+type ResumeWatcher = Box<dyn Fn(SessionId, bool) + Send>;
 
 #[derive(Default)]
 struct Inner {
@@ -88,6 +93,7 @@ struct Inner {
     watcher: Option<Watcher>,
     status_watcher: Option<StatusWatcher>,
     details_watcher: Option<DetailsWatcher>,
+    resume_watcher: Option<ResumeWatcher>,
 }
 
 /// One lock for projects and sessions, so a rule about both sees one state.
@@ -132,6 +138,11 @@ impl Registry {
     /// Calls `watcher` with the new details of a session, and with `None` when they are cleared.
     pub fn watch_details(&self, watcher: impl Fn(SessionId, Option<&Details>) + Send + 'static) {
         lock(&self.inner).details_watcher = Some(Box::new(watcher));
+    }
+
+    /// Calls `watcher` when a session becomes resumable: its conversation is known now.
+    pub fn watch_resumable(&self, watcher: impl Fn(SessionId, bool) + Send + 'static) {
+        lock(&self.inner).resume_watcher = Some(Box::new(watcher));
     }
 
     /// Renames a store file that cannot be read, and saves what Odyn holds now in its
@@ -227,6 +238,7 @@ impl Registry {
             folder,
             created_at: Timestamp::now(),
             state: RunState::Running,
+            resumable: false,
         };
         inner.entries.push(Entry {
             info: info.clone(),
@@ -259,9 +271,9 @@ impl Registry {
         let on_exit = self.record_exit(id, entry.run, on_exit);
         entry.session = Some(Arc::new(Session::start(command, size, on_output, on_exit)?));
         entry.info.state = RunState::Running;
-        // What the earlier program reported says nothing about the new one.
+        // What the earlier program reported says nothing about the new one. Its
+        // conversation stays known, until a hook of the new program names another.
         entry.reported.last_event = None;
-        entry.reported.agent_session_id = None;
         inner.set_status(at, None);
         inner.set_details(at, None);
         Ok(inner.entries[at].info.clone())
@@ -317,8 +329,14 @@ impl Registry {
         {
             return Err(NoticeError::WrongProject);
         }
-        if notice.agent_session_id.is_some() {
-            entry.reported.agent_session_id = notice.agent_session_id;
+        let known = &mut entry.reported.agent_session_id;
+        // The newest id wins: a cleared or compacted conversation can get a new one.
+        let named = notice
+            .agent_session_id
+            .filter(|id| launch::is_conversation_id(id));
+        let renamed = named.is_some() && *known != named;
+        if renamed {
+            *known = named;
         }
         let running = entry.info.state == RunState::Running;
         let next = status::after(entry.reported.status.as_ref(), &notice.event);
@@ -326,6 +344,10 @@ impl Registry {
         // A hook of a program that Odyn has stopped can still arrive. It gives no status.
         if let Some(next) = next.filter(|_| running) {
             inner.set_status(at, Some(next));
+        }
+        if renamed {
+            inner.set_resumable(at);
+            inner.save();
         }
         Ok(())
     }
@@ -462,6 +484,17 @@ impl Inner {
         }
     }
 
+    /// Marks the session at `at` as resumable and tells the watcher, if that is new.
+    fn set_resumable(&mut self, at: usize) {
+        let info = &mut self.entries[at].info;
+        if std::mem::replace(&mut info.resumable, true) {
+            return;
+        }
+        if let Some(watcher) = &self.resume_watcher {
+            watcher(info.id, true);
+        }
+    }
+
     /// Records the details of a session, with the folder as a path inside its project.
     fn update_details(&mut self, update: Update) -> Result<(), NoticeError> {
         let id = update.session;
@@ -498,10 +531,14 @@ impl Inner {
                 folder: session.folder,
                 created_at: session.created_at,
                 state: RunState::Stopped,
+                resumable: session.claude_session_id.is_some(),
             },
             session: None,
             run: 0,
-            reported: Reported::default(),
+            reported: Reported {
+                agent_session_id: session.claude_session_id,
+                ..Reported::default()
+            },
         };
         self.entries = saved.sessions.into_iter().map(entry).collect();
     }
@@ -521,7 +558,7 @@ impl Inner {
             name: entry.info.name.clone(),
             folder: entry.info.folder.clone(),
             created_at: entry.info.created_at,
-            claude_session_id: None,
+            claude_session_id: entry.reported.agent_session_id.clone(),
         };
         let saved = Saved {
             version: store::VERSION,
@@ -589,6 +626,7 @@ mod tests {
             folder: "/Users/owner/projects/odyn".into(),
             created_at: "2026-12-04T10:15:00Z".parse().unwrap(),
             state: RunState::Exited { code: Some(3) },
+            resumable: true,
         };
         let json = serde_json::to_value(&info).unwrap();
         let want = serde_json::json!({
@@ -598,6 +636,7 @@ mod tests {
             "folder": "/Users/owner/projects/odyn",
             "created_at": "2026-12-04T10:15:00Z",
             "state": { "type": "exited", "code": 3 },
+            "resumable": true,
         });
         assert_eq!(json, want);
         let running = serde_json::to_value(RunState::Running).unwrap();
