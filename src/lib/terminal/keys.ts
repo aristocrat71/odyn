@@ -5,8 +5,20 @@ export type Platform = "mac" | "windows" | "linux";
 
 export type Key = Pick<KeyboardEvent, "key" | "ctrlKey" | "altKey" | "metaKey" | "shiftKey">;
 
+/** A key with its place on the keyboard. Alt changes the letter of a key, but not its code. */
+export type CodedKey = Key & Pick<KeyboardEvent, "code">;
+
 export type PaneAction = { send: string } | "focus-talk" | "copy" | null;
 export type TalkAction = { send: string } | "submit" | "clear" | null;
+/** What a shortcut of Odyn does. `project` counts the tabs from 0. */
+export type OdynAction = { project: number } | { cycle: 1 | -1 } | "new-agent" | "close-agent";
+
+/** Where a key is pressed: with an agent open, in the talk bar, or on the wall. */
+export type Place =
+  | { at: "pane"; appCursor: boolean }
+  | { at: "talk"; hasSelection: boolean }
+  | { at: "wall" };
+export type Route = { odyn: OdynAction } | PaneAction | TalkAction;
 
 const ESC = "\x1b";
 
@@ -90,4 +102,37 @@ export function talkKey(
 /** ⌥W closes the open agent, as in the mock. The key's letter changes with Alt, so this reads the code. */
 export function isCloseKey(e: Omit<Key, "key"> & { code: string }): boolean {
   return e.code === "KeyW" && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
+}
+
+// With Alt, macOS gives a sign such as "†" for a letter. Then the key's code decides.
+function altLetter(e: CodedKey, wanted: string) {
+  return /^[a-z]$/i.test(e.key) ? letter(e) === wanted : e.code === `Key${wanted.toUpperCase()}`;
+}
+
+/** Odyn's own shortcuts. The project keys are ⌘1 to ⌘9 on macOS and Ctrl+1 to Ctrl+9 elsewhere. */
+export function odynKey(e: CodedKey, platform: Platform, at: Place["at"]): OdynAction | null {
+  const { ctrlKey: ctrl, altKey: alt, metaKey: meta, shiftKey: shift } = e;
+  const tab = e.key === "Tab" || e.code === "Tab";
+  if (tab && ctrl && !alt && !meta) return { cycle: shift ? -1 : 1 };
+  // The code is the digit also where the digit row types other signs, as on AZERTY.
+  const digit = /^Digit([1-9])$/.exec(e.code);
+  const main = platform === "mac" ? meta && !ctrl : ctrl && !meta;
+  if (digit && main && !alt && !shift) return { project: Number(digit[1]) - 1 };
+  // In the talk bar Alt types signs. AltGr reports Ctrl with Alt, so it is not a shortcut.
+  if (at === "talk" || !alt || ctrl || meta || shift) return null;
+  if (altLetter(e, "t")) return "new-agent";
+  // On the wall no agent shows as open, so there is none to close.
+  return altLetter(e, "w") && at === "pane" ? "close-agent" : null;
+}
+
+/** Where a key goes: to Odyn, to the open agent as bytes, or to the talk bar. Null: nowhere. */
+export function routeKey(
+  e: CodedKey & { isComposing?: boolean },
+  platform: Platform,
+  place: Place,
+): Route {
+  const odyn = e.isComposing ? null : odynKey(e, platform, place.at);
+  if (odyn !== null) return { odyn };
+  if (place.at === "pane") return paneKey(e, platform, place.appCursor);
+  return place.at === "talk" ? talkKey(e, platform, place.hasSelection) : null;
 }

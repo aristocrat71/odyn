@@ -1,0 +1,155 @@
+// The key map of the requirements (section 11), row by row, in each place and on each platform.
+// @ts-expect-error bun has the test runner built in, and its types are not installed
+import { expect, test } from "bun:test";
+import { odynKey, routeKey, type CodedKey, type Place, type Platform, type Route } from "./keys";
+
+const PLATFORMS: Platform[] = ["mac", "windows", "linux"];
+const PLACES: Place[] = [
+  { at: "pane", appCursor: false },
+  { at: "talk", hasSelection: false },
+  { at: "wall" },
+];
+type Mods = Partial<Pick<CodedKey, "ctrlKey" | "altKey" | "metaKey" | "shiftKey">>;
+
+const key = (name: string, code: string, mods: Mods = {}): CodedKey => ({
+  key: name,
+  code,
+  ctrlKey: false,
+  altKey: false,
+  metaKey: false,
+  shiftKey: false,
+  ...mods,
+});
+const ctrl: Mods = { ctrlKey: true };
+const alt: Mods = { altKey: true };
+const shift: Mods = { shiftKey: true };
+/** ⌘ on macOS, Ctrl elsewhere. */
+const main = (platform: Platform): Mods => (platform === "mac" ? { metaKey: true } : ctrl);
+/** macOS types a sign for ⌥ with a letter. Elsewhere the letter stays. */
+const option = (letter: string, sign: string, platform: Platform) =>
+  key(platform === "mac" ? sign : letter, `Key${letter.toUpperCase()}`, alt);
+
+type Goes = "odyn" | "session" | "bar" | "nowhere";
+function goes(route: Route): Goes | "copy" {
+  if (route === null) return "nowhere";
+  if (typeof route === "string") return route === "copy" ? "copy" : "bar";
+  return "odyn" in route ? "odyn" : "session";
+}
+
+type Row = [string, (platform: Platform) => CodedKey, pane: Goes, talk: Goes, wall: Goes];
+const digits = [..."123456789"];
+const ROWS: Row[] = [
+  // Hold Space is talk, in M3. Until then Space goes nowhere, and types a space in the bar.
+  ["Space", () => key(" ", "Space"), "nowhere", "nowhere", "nowhere"],
+  ["/", () => key("/", "Slash"), "bar", "nowhere", "nowhere"],
+  ...digits.map((d): Row => [`⌘${d}`, (p) => key(d, `Digit${d}`, main(p)), "odyn", "odyn", "odyn"]),
+  ["⌃Tab", () => key("Tab", "Tab", ctrl), "odyn", "odyn", "odyn"],
+  ["⌃⇧Tab", () => key("Tab", "Tab", { ...ctrl, ...shift }), "odyn", "odyn", "odyn"],
+  ["⌥T", (p) => option("t", "†", p), "odyn", "nowhere", "odyn"],
+  ["⌥W", (p) => option("w", "∑", p), "odyn", "nowhere", "nowhere"],
+  ["Enter", () => key("Enter", "Enter"), "session", "bar", "nowhere"],
+  ["↑", () => key("ArrowUp", "ArrowUp"), "session", "nowhere", "nowhere"],
+  ["↓", () => key("ArrowDown", "ArrowDown"), "session", "nowhere", "nowhere"],
+  ...digits.map((d): Row => [d, () => key(d, `Digit${d}`), "session", "nowhere", "nowhere"]),
+  ["Tab", () => key("Tab", "Tab"), "session", "nowhere", "nowhere"],
+  ["⇧Tab", () => key("Tab", "Tab", shift), "session", "nowhere", "nowhere"],
+  ["Ctrl+C", () => key("c", "KeyC", ctrl), "session", "session", "nowhere"],
+  ["Esc", () => key("Escape", "Escape"), "session", "bar", "nowhere"],
+  ["⇧Enter", () => key("Enter", "Enter", shift), "nowhere", "nowhere", "nowhere"],
+];
+
+test("each key of the key map goes where the map says, in each place, on each platform", () => {
+  for (const platform of PLATFORMS) {
+    for (const [name, press, ...wanted] of ROWS) {
+      PLACES.forEach((place, at) => {
+        const got = goes(routeKey(press(platform), platform, place));
+        expect(`${platform} ${place.at} ${name}: ${got}`).toBe(
+          `${platform} ${place.at} ${name}: ${wanted[at]}`,
+        );
+      });
+    }
+  }
+});
+
+test("the image paste key goes to the session: Ctrl+V, or Alt+V on Windows", () => {
+  const [pane, talk, wall] = PLACES;
+  const paste = (p: Platform) => key("v", "KeyV", p === "windows" ? alt : ctrl);
+  for (const platform of PLATFORMS) {
+    const bytes = platform === "windows" ? "\x1bv" : "\x16";
+    expect(routeKey(paste(platform), platform, pane)).toEqual({ send: bytes });
+    expect(routeKey(paste(platform), platform, wall)).toBeNull();
+  }
+  expect(routeKey(paste("mac"), "mac", talk)).toEqual({ send: "\x16" });
+  expect(routeKey(paste("windows"), "windows", talk)).toEqual({ send: "\x1bv" });
+  // On Linux Ctrl+V also pastes text into the bar, so the paste event decides there.
+  expect(routeKey(paste("linux"), "linux", talk)).toBeNull();
+});
+
+test("Odyn's keys give their actions", () => {
+  expect(odynKey(key("3", "Digit3", { metaKey: true }), "mac", "pane")).toEqual({ project: 2 });
+  expect(odynKey(key("9", "Digit9", ctrl), "linux", "wall")).toEqual({ project: 8 });
+  expect(odynKey(key("Tab", "Tab", ctrl), "mac", "talk")).toEqual({ cycle: 1 });
+  expect(odynKey(key("Tab", "Tab", { ...ctrl, ...shift }), "windows", "pane")).toEqual({
+    cycle: -1,
+  });
+  expect(odynKey(key("†", "KeyT", alt), "mac", "wall")).toBe("new-agent");
+  expect(odynKey(key("∑", "KeyW", alt), "mac", "pane")).toBe("close-agent");
+  expect(odynKey(key("w", "KeyW", alt), "windows", "pane")).toBe("close-agent");
+});
+
+test("the project keys are ⌘ on macOS only, and Ctrl elsewhere only", () => {
+  const pane = PLACES[0];
+  expect(routeKey(key("1", "Digit1", ctrl), "mac", pane)).toBeNull();
+  expect(routeKey(key("1", "Digit1", { metaKey: true }), "windows", pane)).toBeNull();
+  expect(routeKey(key("1", "Digit1", { metaKey: true }), "linux", pane)).toBeNull();
+  expect(routeKey(key("¡", "Digit1", alt), "mac", pane)).toBeNull();
+  expect(routeKey(key("0", "Digit0", { metaKey: true }), "mac", pane)).toBeNull();
+  expect(routeKey(key("1", "Numpad1", { metaKey: true }), "mac", pane)).toBeNull();
+  // ⌘⇧3 and ⌘⇧4 take screenshots on macOS.
+  expect(routeKey(key("3", "Digit3", { metaKey: true, ...shift }), "mac", pane)).toBeNull();
+});
+
+test("keyboard layouts: the digit row and the letter decide, not the sign", () => {
+  // AZERTY types "&" on the 1 key. Its Ctrl+Alt (AltGr) signs are not shortcuts.
+  expect(odynKey(key("&", "Digit1", { metaKey: true }), "mac", "pane")).toEqual({ project: 0 });
+  expect(odynKey(key("&", "Digit1", ctrl), "windows", "pane")).toEqual({ project: 0 });
+  expect(odynKey(key("{", "Digit4", { ...ctrl, ...alt }), "windows", "pane")).toBeNull();
+  expect(odynKey(key("t", "KeyT", { ...ctrl, ...alt }), "windows", "pane")).toBeNull();
+  // Outside macOS the letter stays with Alt, so a layout that moves W still closes with W.
+  expect(odynKey(key("w", "Comma", alt), "linux", "pane")).toBe("close-agent");
+  expect(odynKey(key("z", "KeyW", alt), "linux", "pane")).toBeNull();
+  // A dead key, or a letter of another script, has no Latin letter: the code decides.
+  expect(odynKey(key("Dead", "KeyT", alt), "mac", "pane")).toBe("new-agent");
+  expect(odynKey(key("ц", "KeyW", alt), "windows", "pane")).toBe("close-agent");
+});
+
+test("near misses are not shortcuts", () => {
+  const pane = PLACES[0];
+  for (const mods of [{ ...alt, ...shift }, { ...alt, metaKey: true }, { ...alt, ...ctrl }, {}]) {
+    expect(odynKey(key("w", "KeyW", mods), "linux", "pane")).toBeNull();
+    expect(odynKey(key("t", "KeyT", mods), "linux", "pane")).toBeNull();
+  }
+  expect(routeKey(key("Tab", "Tab", { ...ctrl, ...alt }), "windows", pane)).toBeNull();
+  expect(routeKey(key("Tab", "Tab", { ...ctrl, metaKey: true }), "mac", pane)).toBeNull();
+  // While an input method composes, every key belongs to it.
+  const composing = { ...key("Tab", "Tab", ctrl), isComposing: true };
+  expect(routeKey(composing, "mac", PLACES[1])).toBeNull();
+});
+
+test("on the wall no key goes to a session, and Odyn's keys never do", () => {
+  const names = ["Enter", "Escape", "ArrowUp", "ArrowDown", "Tab", " ", "/", "c", "v", "t", "w"];
+  const sets: Mods[] = [{}, ctrl, alt, shift, { metaKey: true }, { ...ctrl, ...shift }];
+  for (const platform of PLATFORMS) {
+    for (const mods of sets) {
+      for (const name of [...names, ...digits]) {
+        const code = /^\d$/.test(name) ? `Digit${name}` : `Key${name.toUpperCase()}`;
+        const pressed = key(name, name.length > 1 ? name : code, mods);
+        expect(goes(routeKey(pressed, platform, { at: "wall" }))).not.toBe("session");
+        if (odynKey(pressed, platform, "pane") === null) continue;
+        for (const place of PLACES) {
+          expect(goes(routeKey(pressed, platform, place))).not.toBe("session");
+        }
+      }
+    }
+  }
+});
