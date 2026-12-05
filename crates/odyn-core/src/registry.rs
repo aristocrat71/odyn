@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use serde::Serialize;
 
+use crate::name;
 use crate::pty::{CommandBuilder, Exit, Size};
 use crate::{Project, ProjectId, Projects, Refused, Session, SessionId, Timestamp};
 
@@ -25,7 +26,10 @@ pub enum RunState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SessionInfo {
     pub id: SessionId,
-    /// The folder the program started in.
+    pub project: ProjectId,
+    /// A short name, unique in the project. The owner can change it.
+    pub name: String,
+    /// The folder the program started in: the folder of the project.
     pub folder: PathBuf,
     /// When the session was created, in UTC. A restart does not change it.
     pub created_at: Timestamp,
@@ -71,10 +75,11 @@ impl Registry {
         lock(&self.inner).projects.rename(id, name)
     }
 
-    /// Starts `command` as a new session. The callbacks are those of `Session::start`.
+    /// Starts `command` as a new session of `project`, with the next free tree name.
+    /// The callbacks are those of `Session::start`.
     pub fn create(
         &self,
-        folder: &Path,
+        project: ProjectId,
         command: CommandBuilder,
         size: Size,
         on_output: impl FnMut(Vec<u8>) + Send + 'static,
@@ -83,10 +88,22 @@ impl Registry {
         let id = SessionId::generate();
         // The lock is held over the start, so a program that ends at once finds its entry.
         let mut inner = lock(&self.inner);
+        let folder = match inner.projects.get(project) {
+            Some(project) => project.folder.clone(),
+            None => {
+                return Err(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    Refused::NoSuchProject,
+                ));
+            }
+        };
+        let name = name::for_session(&inner.names_in(project, None));
         let session = Session::start(command, size, on_output, self.record_exit(id, on_exit))?;
         let info = SessionInfo {
             id,
-            folder: folder.to_path_buf(),
+            project,
+            name,
+            folder,
             created_at: Timestamp::now(),
             state: RunState::Running,
         };
@@ -117,6 +134,17 @@ impl Registry {
         entry.session = Arc::new(session);
         entry.info.state = RunState::Running;
         Ok(entry.info.clone())
+    }
+
+    /// Gives the session another name. A name of another session in its project is refused.
+    pub fn rename_session(&self, id: SessionId, name: &str) -> Result<SessionInfo, Refused> {
+        let mut inner = lock(&self.inner);
+        let found = inner.entries.iter().position(|entry| entry.info.id == id);
+        let at = found.ok_or(Refused::NoSuchSession)?;
+        let project = inner.entries[at].info.project;
+        let name = name::checked(name, &inner.names_in(project, Some(id)))?;
+        inner.entries[at].info.name = name;
+        Ok(inner.entries[at].info.clone())
     }
 
     /// The sessions, oldest first.
@@ -185,6 +213,15 @@ impl Registry {
     }
 }
 
+impl Inner {
+    /// The session names of a project, without the name of session `except`.
+    fn names_in(&self, project: ProjectId, except: Option<SessionId>) -> Vec<&str> {
+        let infos = self.entries.iter().map(|entry| &entry.info);
+        let others = infos.filter(|info| info.project == project && Some(info.id) != except);
+        others.map(|info| info.name.as_str()).collect()
+    }
+}
+
 fn lock(inner: &Shared) -> MutexGuard<'_, Inner> {
     inner.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -212,6 +249,8 @@ mod tests {
     fn session_info_travels_as_snake_case_json_with_a_utc_time() {
         let info = SessionInfo {
             id: "019ae8a4-3c00-7000-8000-000000000002".parse().unwrap(),
+            project: "019ae8a4-3c00-7000-8000-000000000003".parse().unwrap(),
+            name: "ash".into(),
             folder: "/Users/owner/projects/odyn".into(),
             created_at: "2026-12-04T10:15:00Z".parse().unwrap(),
             state: RunState::Exited { code: Some(3) },
@@ -219,6 +258,8 @@ mod tests {
         let json = serde_json::to_value(&info).unwrap();
         let want = serde_json::json!({
             "id": "019ae8a4-3c00-7000-8000-000000000002",
+            "project": "019ae8a4-3c00-7000-8000-000000000003",
+            "name": "ash",
             "folder": "/Users/owner/projects/odyn",
             "created_at": "2026-12-04T10:15:00Z",
             "state": { "type": "exited", "code": 3 },

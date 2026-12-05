@@ -5,7 +5,8 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use odyn_core::{CommandBuilder, Exit, Registry, RunState, SessionId, Size, Timestamp};
+use odyn_core::{CommandBuilder, Exit, NameError, ProjectId, Refused, Registry, RunState};
+use odyn_core::{SessionId, Size, Timestamp};
 
 const SIZE: Size = Size { rows: 24, cols: 80 };
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -26,6 +27,12 @@ fn shell(script: &str) -> CommandBuilder {
 }
 
 fn create(registry: &Registry, script: &str) -> Running {
+    create_in(registry, "/tmp", script)
+}
+
+/// Starts a session in the project of `folder`. The project is added when it is new.
+fn create_in(registry: &Registry, folder: &str, script: &str) -> Running {
+    let project = registry.add_project(Path::new(folder)).id;
     let (out_tx, output) = mpsc::channel();
     let (exit_tx, exit) = mpsc::channel();
     let on_output = move |bytes| {
@@ -35,7 +42,7 @@ fn create(registry: &Registry, script: &str) -> Running {
         let _ = exit_tx.send(exit);
     };
     let info = registry
-        .create(Path::new("/tmp"), shell(script), SIZE, on_output, on_exit)
+        .create(project, shell(script), SIZE, on_output, on_exit)
         .unwrap();
     let seen = String::new();
     let mut running = Running {
@@ -76,6 +83,10 @@ fn wait_until_gone(pid: u32) {
         assert!(Instant::now() < deadline, "process {pid} is still running");
         thread::sleep(Duration::from_millis(50));
     }
+}
+
+fn name(registry: &Registry, id: SessionId) -> String {
+    registry.info(id).unwrap().name
 }
 
 fn ids(registry: &Registry) -> Vec<SessionId> {
@@ -215,4 +226,76 @@ fn dropping_the_registry_stops_every_program() {
 
     drop(registry);
     wait_until_gone(pid);
+}
+
+#[test]
+fn sessions_get_tree_names_that_are_unique_in_their_project() {
+    let registry = Registry::default();
+    let first = create_in(&registry, "/tmp", WAITS);
+    let second = create_in(&registry, "/tmp", WAITS);
+    let elsewhere = create_in(&registry, "/usr", WAITS);
+
+    // The second session would be "ash" too, so it gets the next name.
+    assert_eq!(name(&registry, first.id), "ash");
+    assert_eq!(name(&registry, second.id), "birch");
+    assert_eq!(name(&registry, elsewhere.id), "ash");
+    let infos = registry.list();
+    assert_eq!(infos[0].project, infos[1].project);
+    assert_ne!(infos[0].project, infos[2].project);
+    assert_eq!(infos[2].folder, Path::new("/usr"));
+
+    // A closed session frees its name.
+    registry.close(first.id);
+    let third = create_in(&registry, "/tmp", WAITS);
+    assert_eq!(name(&registry, third.id), "ash");
+}
+
+#[test]
+fn sessions_that_start_at_the_same_moment_get_different_names() {
+    let registry = Registry::default();
+    registry.add_project(Path::new("/tmp"));
+    thread::scope(|scope| {
+        for _ in 0..6 {
+            scope.spawn(|| create(&registry, WAITS));
+        }
+    });
+    let mut names: Vec<String> = registry.list().into_iter().map(|info| info.name).collect();
+    names.sort();
+    assert_eq!(names, ["ash", "birch", "cedar", "elm", "fir", "oak"]);
+}
+
+#[test]
+fn a_session_is_renamed_unless_its_project_has_the_name() {
+    let registry = Registry::default();
+    let first = create_in(&registry, "/tmp", WAITS);
+    let second = create_in(&registry, "/tmp", WAITS);
+    let elsewhere = create_in(&registry, "/usr", WAITS);
+
+    let renamed = registry.rename_session(first.id, "  Api server ").unwrap();
+    assert_eq!(renamed.name, "Api server");
+    assert_eq!(registry.info(first.id), Some(renamed));
+    let taken = Refused::Name(NameError::Taken("API SERVER".into()));
+    assert_eq!(registry.rename_session(second.id, "API SERVER"), Err(taken));
+    let bad = Refused::Name(NameError::Forbidden('/'));
+    assert_eq!(registry.rename_session(second.id, "a/b"), Err(bad));
+    assert_eq!(name(&registry, second.id), "birch");
+
+    // Its own name in another case, and a name of another project, are free.
+    assert!(registry.rename_session(first.id, "API server").is_ok());
+    assert!(registry.rename_session(elsewhere.id, "api server").is_ok());
+    // A new session does not take a name that the owner gave.
+    registry.rename_session(second.id, "Ash").unwrap();
+    let third = create_in(&registry, "/tmp", WAITS);
+    assert_eq!(name(&registry, third.id), "birch");
+    let unknown = registry.rename_session(SessionId::generate(), "x");
+    assert_eq!(unknown, Err(Refused::NoSuchSession));
+}
+
+#[test]
+fn a_session_does_not_start_in_a_project_that_does_not_exist() {
+    let registry = Registry::default();
+    let unknown = ProjectId::generate();
+    let refused = registry.create(unknown, shell(WAITS), SIZE, |_| {}, |_| {});
+    assert_eq!(refused.unwrap_err().kind(), std::io::ErrorKind::NotFound);
+    assert!(registry.list().is_empty());
 }

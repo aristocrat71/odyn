@@ -56,11 +56,12 @@ pub fn pty_start(
     on_output: Channel<InvokeResponseBody>,
     on_exit: Channel<Ended>,
 ) -> Result<SessionInfo, String> {
-    let folder = Path::new(&folder);
-    let command = launch::claude(folder).map_err(|error| error.to_string())?;
+    // Until the page has project tabs, each folder is its own project.
+    let project = registry.add_project(Path::new(&folder));
+    let command = launch::claude(&project.folder).map_err(|error| error.to_string())?;
     let (output, exit) = (send_output(on_output), send_exit(on_exit));
     registry
-        .create(folder, command, Size { rows, cols }, output, exit)
+        .create(project.id, command, Size { rows, cols }, output, exit)
         .map_err(shell_error)
 }
 
