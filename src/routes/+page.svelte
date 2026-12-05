@@ -15,6 +15,7 @@
   import * as store from "$lib/projects";
   import Terminal from "$lib/terminal/Terminal.svelte";
   import { begin, step, target, touch, type Cycle } from "$lib/mru";
+  import { tileSize, type Size } from "$lib/wall";
   import { platformOf, routeKey, type OdynAction } from "$lib/terminal/keys";
   import * as pty from "$lib/terminal/pty";
 
@@ -59,8 +60,11 @@
   let cycle: Cycle | null = null;
   const panes: Record<string, Terminal | undefined> = $state({});
   const live = new Map<string, Live>();
-  // The size of the pane that showed last. A new agent starts with it.
-  const paneSize = { cols: 80, rows: 24 };
+  let main: HTMLElement | undefined;
+  // The sizes that a pane last had, open large and as a tile. A new agent starts with one.
+  const sizes: { large: Size; tile: Size | null } = { large: { cols: 80, rows: 24 }, tile: null };
+  /** The changes of size that the programs do not know yet. */
+  const resizing = new Map<string, ReturnType<typeof setTimeout>>();
 
   const project = $derived(projects.find((project) => project.id === projectId));
   const here = $derived(agents.filter((agent) => agent.project === projectId));
@@ -202,7 +206,8 @@
     const onOutput = (bytes: Uint8Array) => (id ? write(id, bytes) : queue.push(bytes));
     const onExit = (ended: pty.Ended) => (id ? exited(id, ended, true) : (early = ended));
     try {
-      const session = await pty.startClaude(inProject, paneSize, onOutput, onExit);
+      const large = openId !== null && inProject === projectId;
+      const session = await pty.startClaude(inProject, startSize(large), onOutput, onExit);
       id = session.info.id;
       live.set(id, { session, ready: false, queue });
       agents.push(agentOf(session.info));
@@ -305,9 +310,20 @@
     if (openId === id) openId = null;
   }
 
-  function resized(id: string, size: { cols: number; rows: number }) {
-    Object.assign(paneSize, size);
-    live.get(id)?.session?.resize(size.cols, size.rows);
+  /** The size of a new agent's terminal: that of the place where it will show. */
+  function startSize(large: boolean): Size {
+    if (large) return sizes.large;
+    // The wall has 16px of padding on each side.
+    return sizes.tile ?? tileSize((main?.clientWidth ?? 0) - 32);
+  }
+
+  // A window that is dragged changes every tile many times. Each program hears the last size.
+  function resized(id: string, size: Size) {
+    if (id === openId) sizes.large = size;
+    else sizes.tile = size;
+    clearTimeout(resizing.get(id));
+    const tell = () => live.get(id)?.session?.resize(size.cols, size.rows);
+    resizing.set(id, setTimeout(tell, 40));
   }
 
   function sendKeys(bytes: string) {
@@ -433,7 +449,7 @@
     onadd={addProject}
     onedit={(id, tab) => edit("project", id, tab)}
   />
-  <main id="main" class:staged={open !== undefined}>
+  <main id="main" class:staged={open !== undefined} bind:this={main}>
     {#if unsaved}
       <div class="note" role="alert">
         <p>{unsaved.sentence}</p>
@@ -494,8 +510,8 @@
       <Terminal
         bind:this={panes[agent.id]}
         active={agent.id === openId}
-        cols={paneSize.cols}
-        rows={paneSize.rows}
+        cols={sizes.large.cols}
+        rows={sizes.large.rows}
         onready={() => paneReady(agent.id)}
         onresize={(cols, rows) => resized(agent.id, { cols, rows })}
         onreply={(data) => live.get(agent.id)?.session?.write(data)}
