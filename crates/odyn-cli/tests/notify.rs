@@ -198,3 +198,62 @@ fn a_hook_whose_input_never_ends_gives_up() {
     assert_eq!(status.code(), Some(0));
     assert!(start.elapsed() < FAST);
 }
+
+/// The whole way of a status: a program that the registry starts runs the hook command
+/// of the settings file, with only the variables that Odyn gave it.
+#[test]
+fn a_program_of_odyn_reports_its_status_with_the_hook_command() {
+    use odyn_core::hooks;
+    use odyn_core::status::Status;
+    use std::sync::mpsc;
+
+    let folder = Folder::new();
+    let registry = Arc::new(Registry::default());
+    let core = registry.clone();
+    let _listener = Listener::bind(&folder.socket(), move |message| {
+        core.notify(message).map_err(|error| error.to_string())
+    });
+    let (heard, changes) = mpsc::channel();
+    registry.watch_status(move |_, report| {
+        let _ = heard.send(report.map(|report| (report.status, report.tool.clone())));
+    });
+
+    let hook = hooks::command(Path::new(env!("CARGO_BIN_EXE_odyn-cli")));
+    let events = [
+        r#""hook_event_name":"SessionStart","source":"startup""#,
+        r#""hook_event_name":"UserPromptSubmit","prompt":"a secret""#,
+        r#""hook_event_name":"PreToolUse","tool_name":"Bash""#,
+        r#""hook_event_name":"PermissionRequest","tool_name":"Bash""#,
+        r#""hook_event_name":"PostToolUse","tool_name":"Bash""#,
+        r#""hook_event_name":"Stop""#,
+    ];
+    let line = |event: &&str| {
+        format!("printf '%s' '{{\"session_id\":\"5f1c\",\"cwd\":\"/tmp\",{event}}}' | {hook}\n")
+    };
+    let script: String = events.iter().map(line).collect();
+    let mut command = CommandBuilder::new("/bin/sh");
+    command.args(["-c", &script]);
+    command.env("ODYN_SOCKET", folder.socket());
+    let project = registry.add_project(Path::new("/tmp")).id;
+    let size = Size { rows: 24, cols: 80 };
+    let info = registry.create(project, command, size, |_| {}, |_| {});
+    let id = info.unwrap().id;
+
+    let bash = || Some("Bash".to_string());
+    let want = [
+        (Status::Started, None),
+        (Status::Working, None),
+        (Status::Working, bash()),
+        (Status::Waiting, bash()),
+        (Status::Working, None),
+        (Status::Done, None),
+        // The program ends with no `SessionEnd` hook.
+        (Status::Ended, None),
+    ];
+    for want in want {
+        let heard = changes.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(heard, Some(want));
+    }
+    let reported = registry.reported(id).unwrap();
+    assert_eq!(reported.agent_session_id.as_deref(), Some("5f1c"));
+}
