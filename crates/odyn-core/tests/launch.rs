@@ -14,7 +14,11 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Runs `program` through the login shell and returns its output and its exit.
 fn run(program: &str, folder: &Path) -> (String, Exit) {
-    let command = launch::in_login_shell(program, folder).unwrap();
+    run_with(program, &[], folder)
+}
+
+fn run_with(program: &str, args: &[&str], folder: &Path) -> (String, Exit) {
+    let command = launch::in_login_shell(program, args, folder).unwrap();
     let (out_tx, output) = mpsc::channel();
     let (exit_tx, exit) = mpsc::channel();
     let on_output = move |bytes| {
@@ -55,7 +59,20 @@ fn the_program_gets_odyn_as_its_terminal() {
 #[test]
 fn a_missing_folder_is_an_error_before_anything_starts() {
     let folder = std::env::temp_dir().join("odyn-no-such-folder");
-    let error = launch::in_login_shell("pwd", &folder).unwrap_err();
+    let error = launch::in_login_shell("pwd", &[], &folder).unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
     assert!(error.to_string().contains("odyn-no-such-folder"));
+}
+
+#[test]
+fn each_argument_reaches_the_program_as_one_word() {
+    let args = ["a b", "it's", "say \"hi\"", "$HOME;`id`", "", "--plain"];
+    let (output, exit) = run_with(
+        "printf",
+        &[&["[%s]"], &args[..]].concat(),
+        &std::env::temp_dir(),
+    );
+    assert_eq!(exit, Exit { code: Some(0) });
+    let want = "[a b][it's][say \"hi\"][$HOME;`id`][][--plain]";
+    assert!(output.contains(want), "{output}");
 }

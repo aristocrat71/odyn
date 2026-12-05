@@ -57,7 +57,7 @@ pub fn pty_start(
     let project = registry
         .project(project)
         .ok_or(Refused::NoSuchProject.to_string())?;
-    let command = launch::claude(&project.folder).map_err(|error| error.to_string())?;
+    let command = launch::claude(&project.folder, None).map_err(|error| error.to_string())?;
     let (output, exit) = (send_output(on_output), send_exit(on_exit));
     registry
         .create(project.id, command, Size { rows, cols }, output, exit)
@@ -75,7 +75,7 @@ pub fn pty_restart(
     on_exit: Channel<Ended>,
 ) -> Result<SessionInfo, String> {
     let info = registry.info(id).ok_or("no such session")?;
-    let command = launch::claude(&info.folder).map_err(|error| error.to_string())?;
+    let command = launch::claude(&info.folder, None).map_err(|error| error.to_string())?;
     let (output, exit) = (send_output(on_output), send_exit(on_exit));
     registry
         .restart(id, command, Size { rows, cols }, output, exit)
