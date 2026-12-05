@@ -75,6 +75,29 @@ impl Registry {
         lock(&self.inner).projects.rename(id, name)
     }
 
+    /// Removes a project. A project with sessions is refused, unless `close_sessions`
+    /// is set: then its sessions are closed first. The folder on disk is not touched.
+    pub fn remove_project(&self, id: ProjectId, close_sessions: bool) -> Result<Project, Refused> {
+        let (project, closed) = {
+            let mut inner = lock(&self.inner);
+            let count = inner.names_in(id, None).len();
+            if count > 0 && !close_sessions && inner.projects.get(id).is_some() {
+                return Err(Refused::HasSessions(count));
+            }
+            let project = inner.projects.remove(id).ok_or(Refused::NoSuchProject)?;
+            let all = std::mem::take(&mut inner.entries);
+            let (closed, kept): (Vec<_>, Vec<_>) =
+                all.into_iter().partition(|entry| entry.info.project == id);
+            inner.entries = kept;
+            (project, closed)
+        };
+        // Stopping waits for each program, so the lock is free by now.
+        for entry in closed {
+            let _ = entry.session.stop();
+        }
+        Ok(project)
+    }
+
     /// Starts `command` as a new session of `project`, with the next free tree name.
     /// The callbacks are those of `Session::start`.
     pub fn create(

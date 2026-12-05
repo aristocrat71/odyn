@@ -299,3 +299,41 @@ fn a_session_does_not_start_in_a_project_that_does_not_exist() {
     assert_eq!(refused.unwrap_err().kind(), std::io::ErrorKind::NotFound);
     assert!(registry.list().is_empty());
 }
+
+#[test]
+fn a_project_with_sessions_is_removed_only_when_its_sessions_may_close() {
+    let registry = Registry::default();
+    let first = create_in(&registry, "/tmp", WAITS);
+    let ended = create_in(&registry, "/tmp", "echo ready; exit 0");
+    ended.exit.recv_timeout(TIMEOUT).unwrap();
+    let mut other = create_in(&registry, "/usr", WAITS);
+    let project = registry.info(first.id).unwrap().project;
+    let pid = first.pid(&registry);
+
+    // A stopped session counts too: it is still in the list.
+    let refused = registry.remove_project(project, false);
+    assert_eq!(refused, Err(Refused::HasSessions(2)));
+    assert_eq!(registry.projects().len(), 2);
+    assert!(alive(pid));
+
+    let removed = registry.remove_project(project, true).unwrap();
+    assert_eq!(removed.folder, Path::new("/tmp"));
+    wait_until_gone(pid);
+    assert_eq!(ids(&registry), [other.id]);
+    assert_eq!(registry.projects().len(), 1);
+    registry.get(other.id).unwrap().write(b"x\n").unwrap();
+    other.wait_for("got-x");
+    let again = registry.remove_project(project, true);
+    assert_eq!(again, Err(Refused::NoSuchProject));
+}
+
+#[test]
+fn a_project_with_no_sessions_is_removed_at_once() {
+    let registry = Registry::default();
+    let running = create_in(&registry, "/tmp", WAITS);
+    let project = registry.info(running.id).unwrap().project;
+    registry.close(running.id);
+
+    assert!(registry.remove_project(project, false).is_ok());
+    assert!(registry.projects().is_empty());
+}
