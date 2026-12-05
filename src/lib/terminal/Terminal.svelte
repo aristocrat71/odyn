@@ -12,6 +12,10 @@
   type Props = {
     /** False hides the pane. It keeps its text, and it is not drawn or measured. */
     active?: boolean;
+    /** True for the open agent. False is a tile of the wall: smaller, and only to look at. */
+    large?: boolean;
+    /** The pane may hold a WebGL context. The page keeps the count under the webview's limit. */
+    gpu?: boolean;
     /** The size until the pane is first shown. */
     cols?: number;
     rows?: number;
@@ -23,9 +27,21 @@
     /** The owner clicked an http or https link in the output. */
     onlink?: (url: string) => void;
   };
-  let { active = true, cols, rows, onready, onresize, onreply, onlink }: Props = $props();
+  let {
+    active = true,
+    large = true,
+    gpu = true,
+    cols,
+    rows,
+    onready,
+    onresize,
+    onreply,
+    onlink,
+  }: Props = $props();
 
+  // The mock's sizes: 13px for the open agent, 12px in a tile.
   const FONT_SIZE = 13;
+  const TILE_FONT_SIZE = 12;
   const BOLD = 600;
   // xterm multiplies the font's own line height (1.3). This gives the mock's 20px rows.
   const LINE_HEIGHT = 1.19;
@@ -48,7 +64,7 @@
   /** Empties the pane for a new program, and measures it again now. */
   export function clear() {
     term?.reset();
-    fitter?.fit();
+    if (active && opened) fitter?.fit();
   }
 
   /** True when the program asked for the other arrow key codes (DECCKM). */
@@ -74,7 +90,7 @@
 
   // xterm copies only when it has keyboard focus, and this pane never has it.
   function oncopy(event: ClipboardEvent) {
-    if (!active || !term?.hasSelection() || pageHasSelection()) return;
+    if (!active || !large || !term?.hasSelection() || pageHasSelection()) return;
     if (!event.clipboardData) return;
     event.clipboardData.setData("text/plain", term.getSelection());
     event.preventDefault();
@@ -97,7 +113,8 @@
   function useWebgl(t: Terminal) {
     try {
       const addon = new WebglAddon();
-      addon.onContextLoss(() => addon.dispose());
+      // The two renderers differ in the width of a character, so the pane measures again.
+      addon.onContextLoss(() => (dropWebgl(), fitter?.fit()));
       t.loadAddon(addon);
       webgl = addon;
     } catch (error) {
@@ -105,21 +122,33 @@
     }
   }
 
-  // A webview has few WebGL contexts, so only a pane that shows holds one.
+  // xterm leaves a disposed context to the garbage collector. This gives it back at once.
+  function dropWebgl() {
+    if (!webgl) return;
+    const canvases = [...host.querySelectorAll("canvas")];
+    const contexts = canvases.map((canvas) => canvas.getContext("webgl2"));
+    webgl.dispose();
+    webgl = undefined;
+    for (const gl of contexts) gl?.getExtension("WEBGL_lose_context")?.loseContext();
+  }
+
+  // A tile and the open pane differ in size, so every change of place measures again.
   $effect(() => {
-    if (!fontsLoaded || !active || !term || !fitter) return;
+    if (!fontsLoaded || !term || !fitter) return;
+    // A webview has few WebGL contexts, and each new one counts until it is collected.
+    if (!gpu) dropWebgl();
+    if (!active) return;
     if (!opened) {
       // xterm measures the font once at open, so this waits for the fonts and a visible host.
       term.open(host);
       lockInput(term);
       opened = true;
     }
-    useWebgl(term);
+    if (gpu && !webgl) useWebgl(term);
+    term.options.fontSize = large ? FONT_SIZE : TILE_FONT_SIZE;
     fitter.fit();
-    return () => {
-      webgl?.dispose();
-      webgl = undefined;
-    };
+    // A tile cannot be scrolled, so it shows the newest lines.
+    if (!large) term.scrollToBottom();
   });
 
   onMount(() => {
@@ -127,7 +156,7 @@
       cols,
       rows,
       fontFamily: fontFamily(),
-      fontSize: FONT_SIZE,
+      fontSize: large ? FONT_SIZE : TILE_FONT_SIZE,
       fontWeightBold: BOLD,
       lineHeight: LINE_HEIGHT,
       theme: readTheme(),
@@ -175,6 +204,7 @@
       resize.disconnect();
       document.removeEventListener("copy", oncopy);
       scheme.removeEventListener("change", retheme);
+      dropWebgl();
       t.dispose();
       term = undefined;
     };
@@ -182,7 +212,7 @@
 </script>
 
 <!-- The fit addon reads the host's size, so the padding sits on the outer element. -->
-<div class="term" hidden={!active}>
+<div class="term" class:small={!large} hidden={!active}>
   <div class="host" bind:this={host}></div>
 </div>
 
@@ -195,6 +225,11 @@
     background: var(--well);
     /* xterm stacks its layers with z-index. This keeps them under anything laid over the pane. */
     isolation: isolate;
+  }
+  .term.small {
+    padding: 8px 12px 10px;
+    /* A click on a tile opens the agent. Selecting and links are for the open pane. */
+    pointer-events: none;
   }
   .term[hidden] {
     display: none;
