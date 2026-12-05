@@ -35,6 +35,8 @@
   let openId = $state<string | null>(null);
   /** A sentence about something that failed, and the project to start an agent in again. */
   let problem = $state<{ sentence: string; retry?: string } | null>(null);
+  /** Why nothing is saved now. It shows until the cause is gone. */
+  let unsaved = $state<store.StoreProblem | null>(null);
   /** The project or agent whose name panel shows, and the element the panel hangs under. */
   let editing = $state<{ kind: "project" | "agent"; id: string; anchor: HTMLElement } | null>(null);
   /** True after the owner asked to remove a project that has agents. */
@@ -107,6 +109,16 @@
     }
     projects = projects.filter((project) => project.id !== id);
     editing = null;
+  }
+
+  /** Renames the store file that cannot be read. The core then saves to a new file. */
+  async function setAside() {
+    try {
+      const aside = await store.setStoreAside();
+      problem = { sentence: `The file is now ${aside}. Odyn saves your changes again.` };
+    } catch (error) {
+      problem = { sentence: String(error) };
+    }
   }
 
   // With no project yet, "Start a new agent" asks for the project's folder first.
@@ -250,13 +262,15 @@
       projects = known;
       projectId ??= known[0]?.id ?? null;
     });
+    void store.storeProblem().then((known) => (unsaved = known));
+    const watching = store.onStoreProblem((now) => (unsaved = now));
     // Files dropped anywhere on the window are typed into the open agent as paths.
     const listening = getCurrentWebview().onDragDropEvent(({ payload }) => {
       if (payload.type !== "drop" || !open || !running) return;
       live.get(open.id)?.session?.drop(payload.paths);
       panes[open.id]?.scrollToBottom();
     });
-    return () => void listening.then((unlisten) => unlisten());
+    return () => [listening, watching].forEach((on) => void on.then((unlisten) => unlisten()));
   });
 </script>
 
@@ -280,6 +294,14 @@
     onedit={(id, tab) => edit("project", id, tab)}
   />
   <main id="main" class:staged={open !== undefined}>
+    {#if unsaved}
+      <div class="note" role="alert">
+        <p>{unsaved.sentence}</p>
+        {#if unsaved.unreadable}
+          <button class="btn" onclick={setAside}>Set the file aside</button>
+        {/if}
+      </div>
+    {/if}
     {#if open}
       {@const agent = open}
       <header>
@@ -402,6 +424,28 @@
   header :global(.meta) {
     flex-basis: 100%;
     margin: -3px 0 2px;
+  }
+  .note {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    margin-bottom: 16px;
+    padding: 10px 14px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+  }
+  .note p {
+    flex: 1 1 40ch;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .staged .note {
+    margin: 0;
+    padding: 8px 20px;
+    border-width: 0 0 1px;
+    border-radius: 0;
   }
   .empty {
     display: grid;
