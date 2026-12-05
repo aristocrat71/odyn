@@ -187,6 +187,64 @@ mod tests {
         }
     }
 
+    /// The hooks of one session in order, with the status that the app shows after each.
+    #[test]
+    fn each_hook_gives_the_status_of_the_mapping() {
+        use odyn_core::status::{self, Status};
+        let story = [
+            (
+                r#""hook_event_name":"SessionStart","source":"startup""#,
+                Status::Started,
+            ),
+            (r#""hook_event_name":"UserPromptSubmit""#, Status::Working),
+            (
+                r#""hook_event_name":"PreToolUse","tool_name":"Bash""#,
+                Status::Working,
+            ),
+            (
+                r#""hook_event_name":"PermissionRequest","tool_name":"Bash""#,
+                Status::Waiting,
+            ),
+            (
+                r#""hook_event_name":"Notification","notification_type":"permission_prompt""#,
+                Status::Waiting,
+            ),
+            (
+                r#""hook_event_name":"PostToolUse","tool_name":"Bash""#,
+                Status::Working,
+            ),
+            (r#""hook_event_name":"PermissionRequest""#, Status::Waiting),
+            (r#""hook_event_name":"PermissionDenied""#, Status::Working),
+            (
+                r#""hook_event_name":"PostToolUseFailure","tool_name":"Bash""#,
+                Status::Working,
+            ),
+            (r#""hook_event_name":"Stop""#, Status::Done),
+            // Hooks that say nothing new keep the status: the late idle text, and others.
+            (r#""hook_event_name":"SubagentStop""#, Status::Done),
+            (
+                r#""hook_event_name":"Notification","notification_type":"idle_prompt""#,
+                Status::Done,
+            ),
+            (r#""hook_event_name":"StopFailure""#, Status::Waiting),
+            (
+                r#""hook_event_name":"SessionEnd","reason":"other""#,
+                Status::Ended,
+            ),
+        ];
+        let mut report = None;
+        for (rest, want) in story {
+            let event = notice(rest).map(|notice| notice.event);
+            let next = event.and_then(|event| status::after(report.as_ref(), &event));
+            report = next.or(report);
+            assert_eq!(
+                report.as_ref().map(|report| report.status),
+                Some(want),
+                "{rest}"
+            );
+        }
+    }
+
     #[test]
     fn a_hook_with_no_status_gives_nothing() {
         assert_eq!(notice(r#""hook_event_name":"SubagentStop""#), None);
