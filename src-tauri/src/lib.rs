@@ -1,3 +1,4 @@
+mod attention;
 mod folder;
 mod hooks;
 mod notify;
@@ -12,6 +13,7 @@ use tauri::{Manager, RunEvent, WindowEvent};
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             app.manage(store::open(app)?);
