@@ -1,0 +1,22 @@
+name: odyn-core
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt -p odyn-core --check
+      - run: cargo clippy -p odyn-core --all-targets --locked -- -D warnings
+      - run: cargo test -p odyn-core --locked
