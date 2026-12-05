@@ -13,7 +13,7 @@ use crate::name;
 use crate::notice::{Message, PROJECT_ENV, SESSION_ENV};
 use crate::pty::{CommandBuilder, Exit, Size};
 use crate::status::{self, Report};
-use crate::store::{self, Saved, SavedSession, Store};
+use crate::store::{self, ClosedSession, Saved, SavedSession, Store};
 use crate::{Event, EventId, EventKind, NoticeError};
 use crate::{Project, ProjectId, Projects, Refused, Session, SessionId, Timestamp};
 
@@ -44,6 +44,19 @@ pub struct SessionInfo {
     pub state: RunState,
     /// True when Odyn knows the conversation of the session, so a new program can continue it.
     pub resumable: bool,
+}
+
+/// How many closed sessions are kept for Resume, in all projects together, as in the mock.
+pub const MAX_CLOSED: usize = 8;
+
+/// A closed session that can still be resumed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ClosedInfo {
+    pub id: SessionId,
+    pub project: ProjectId,
+    pub name: String,
+    /// In UTC.
+    pub closed_at: Timestamp,
 }
 
 struct Entry {
@@ -87,6 +100,8 @@ type ResumeWatcher = Box<dyn Fn(SessionId, bool) + Send>;
 struct Inner {
     projects: Projects,
     entries: Vec<Entry>,
+    /// Newest first. A closed session keeps its name, so no other session gets it.
+    closed: Vec<ClosedSession>,
     /// Where every change is saved. Without it nothing is saved, as in most tests.
     store: Option<Store>,
     problem: Option<StoreProblem>,
@@ -188,7 +203,8 @@ impl Registry {
     pub fn remove_project(&self, id: ProjectId, close_sessions: bool) -> Result<Project, Refused> {
         let (project, closed) = {
             let mut inner = lock(&self.inner);
-            let count = inner.names_in(id, None).len();
+            let mine = |entry: &&Entry| entry.info.project == id;
+            let count = inner.entries.iter().filter(mine).count();
             if count > 0 && !close_sessions && inner.projects.get(id).is_some() {
                 return Err(Refused::HasSessions(count));
             }
@@ -197,6 +213,7 @@ impl Registry {
             let (closed, kept): (Vec<_>, Vec<_>) =
                 all.into_iter().partition(|entry| entry.info.project == id);
             inner.entries = kept;
+            inner.closed.retain(|closed| closed.session.project != id);
             inner.save();
             (project, closed)
         };
@@ -375,19 +392,50 @@ impl Registry {
         Some(entry.reported.clone())
     }
 
-    /// Stops the program of a session, waits for it, and removes the session.
-    /// Returns false when there is no such session.
+    /// Stops the program of a session, waits for it, and removes the session. A session
+    /// with a known conversation goes to the closed sessions. False: no such session.
     pub fn close(&self, id: SessionId) -> bool {
         let removed = {
             let mut inner = lock(&self.inner);
             let at = inner.entries.iter().position(|entry| entry.info.id == id);
             let removed = at.map(|at| inner.entries.remove(at));
-            if removed.is_some() {
+            if let Some(entry) = &removed {
+                if entry.info.resumable {
+                    let closed_at = Timestamp::now();
+                    let session = entry.saved();
+                    inner.closed.insert(0, ClosedSession { session, closed_at });
+                    inner.closed.truncate(MAX_CLOSED);
+                }
                 inner.save();
             }
             removed
         };
         removed.map(Entry::stop).is_some()
+    }
+
+    /// The closed sessions that can be resumed, newest first.
+    pub fn closed(&self) -> Vec<ClosedInfo> {
+        let info = |closed: &ClosedSession| ClosedInfo {
+            id: closed.session.id,
+            project: closed.session.project,
+            name: closed.session.name.clone(),
+            closed_at: closed.closed_at,
+        };
+        lock(&self.inner).closed.iter().map(info).collect()
+    }
+
+    /// Lists a closed session again, as the newest one and stopped. Nothing starts.
+    pub fn reopen(&self, id: SessionId) -> Option<SessionInfo> {
+        let mut inner = lock(&self.inner);
+        let found = inner
+            .closed
+            .iter()
+            .position(|closed| closed.session.id == id);
+        let entry = Entry::stopped(inner.closed.remove(found?).session);
+        let info = entry.info.clone();
+        inner.entries.push(entry);
+        inner.save();
+        Some(info)
     }
 
     /// Stops every program and waits for it. The sessions stay listed, as stopped.
@@ -424,6 +472,41 @@ impl Registry {
 }
 
 impl Entry {
+    /// A session of the store file. No program runs in it.
+    fn stopped(session: SavedSession) -> Self {
+        let info = SessionInfo {
+            id: session.id,
+            project: session.project,
+            name: session.name,
+            folder: session.folder,
+            created_at: session.created_at,
+            state: RunState::Stopped,
+            resumable: session.claude_session_id.is_some(),
+        };
+        let reported = Reported {
+            agent_session_id: session.claude_session_id,
+            ..Reported::default()
+        };
+        Self {
+            info,
+            session: None,
+            run: 0,
+            reported,
+        }
+    }
+
+    /// What the store file keeps of the session.
+    fn saved(&self) -> SavedSession {
+        SavedSession {
+            id: self.info.id,
+            project: self.info.project,
+            name: self.info.name.clone(),
+            folder: self.info.folder.clone(),
+            created_at: self.info.created_at,
+            claude_session_id: self.reported.agent_session_id.clone(),
+        }
+    }
+
     fn stop(self) {
         if let Some(session) = self.session {
             let _ = session.stop();
@@ -523,24 +606,8 @@ impl Inner {
 
     fn restore(&mut self, saved: Saved) {
         self.projects = Projects::from(saved.projects);
-        let entry = |session: SavedSession| Entry {
-            info: SessionInfo {
-                id: session.id,
-                project: session.project,
-                name: session.name,
-                folder: session.folder,
-                created_at: session.created_at,
-                state: RunState::Stopped,
-                resumable: session.claude_session_id.is_some(),
-            },
-            session: None,
-            run: 0,
-            reported: Reported {
-                agent_session_id: session.claude_session_id,
-                ..Reported::default()
-            },
-        };
-        self.entries = saved.sessions.into_iter().map(entry).collect();
+        self.entries = saved.sessions.into_iter().map(Entry::stopped).collect();
+        self.closed = saved.closed;
     }
 
     /// Writes the projects and the session list to the store file, if there is one.
@@ -552,19 +619,11 @@ impl Inner {
         let Some(store) = self.store.as_ref().filter(|_| !unreadable) else {
             return;
         };
-        let session = |entry: &Entry| SavedSession {
-            id: entry.info.id,
-            project: entry.info.project,
-            name: entry.info.name.clone(),
-            folder: entry.info.folder.clone(),
-            created_at: entry.info.created_at,
-            claude_session_id: entry.reported.agent_session_id.clone(),
-        };
         let saved = Saved {
             version: store::VERSION,
             projects: self.projects.list().to_vec(),
-            sessions: self.entries.iter().map(session).collect(),
-            closed: Vec::new(),
+            sessions: self.entries.iter().map(Entry::saved).collect(),
+            closed: self.closed.clone(),
         };
         let failed = store.save(&saved).err().map(|error| StoreProblem {
             sentence: format!(
@@ -587,11 +646,17 @@ impl Inner {
         }
     }
 
-    /// The session names of a project, without the name of session `except`.
+    /// The session names of a project, also of its closed sessions, without the name
+    /// of session `except`.
     fn names_in(&self, project: ProjectId, except: Option<SessionId>) -> Vec<&str> {
         let infos = self.entries.iter().map(|entry| &entry.info);
         let others = infos.filter(|info| info.project == project && Some(info.id) != except);
-        others.map(|info| info.name.as_str()).collect()
+        let closed = self.closed.iter().map(|closed| &closed.session);
+        let closed = closed.filter(|session| session.project == project);
+        let names = others.map(|info| info.name.as_str());
+        names
+            .chain(closed.map(|session| session.name.as_str()))
+            .collect()
     }
 }
 
