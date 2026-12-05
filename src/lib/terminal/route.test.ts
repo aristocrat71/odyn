@@ -45,6 +45,7 @@ const ROWS: Row[] = [
   ...digits.map((d): Row => [`⌘${d}`, (p) => key(d, `Digit${d}`, main(p)), "odyn", "odyn", "odyn"]),
   ["⌃Tab", () => key("Tab", "Tab", ctrl), "odyn", "odyn", "odyn"],
   ["⌃⇧Tab", () => key("Tab", "Tab", { ...ctrl, ...shift }), "odyn", "odyn", "odyn"],
+  ["⌘J", (p) => key("j", "KeyJ", main(p)), "odyn", "odyn", "odyn"],
   ["⌥T", (p) => option("t", "†", p), "odyn", "nowhere", "odyn"],
   ["⌥W", (p) => option("w", "∑", p), "odyn", "nowhere", "nowhere"],
   ["Enter", () => key("Enter", "Enter"), "session", "bar", "nowhere"],
@@ -95,6 +96,8 @@ test("Odyn's keys give their actions", () => {
   expect(odynKey(key("†", "KeyT", alt), "mac", "wall")).toBe("new-agent");
   expect(odynKey(key("∑", "KeyW", alt), "mac", "pane")).toBe("close-agent");
   expect(odynKey(key("w", "KeyW", alt), "windows", "pane")).toBe("close-agent");
+  expect(odynKey(key("j", "KeyJ", { metaKey: true }), "mac", "talk")).toBe("next-waiting");
+  expect(odynKey(key("j", "KeyJ", ctrl), "linux", "wall")).toBe("next-waiting");
 });
 
 test("the project keys are ⌘ on macOS only, and Ctrl elsewhere only", () => {
@@ -105,6 +108,10 @@ test("the project keys are ⌘ on macOS only, and Ctrl elsewhere only", () => {
   expect(routeKey(key("¡", "Digit1", alt), "mac", pane)).toBeNull();
   expect(routeKey(key("0", "Digit0", { metaKey: true }), "mac", pane)).toBeNull();
   expect(routeKey(key("1", "Numpad1", { metaKey: true }), "mac", pane)).toBeNull();
+  expect(routeKey(key("j", "KeyJ", ctrl), "mac", pane)).toBeNull();
+  expect(routeKey(key("j", "KeyJ", { metaKey: true }), "windows", pane)).toBeNull();
+  expect(routeKey(key("J", "KeyJ", { metaKey: true, ...shift }), "mac", pane)).toBeNull();
+  expect(routeKey(key("∆", "KeyJ", { metaKey: true, ...alt }), "mac", pane)).toBeNull();
   // ⌘⇧3 and ⌘⇧4 take screenshots on macOS.
   expect(routeKey(key("3", "Digit3", { metaKey: true, ...shift }), "mac", pane)).toBeNull();
 });
@@ -121,6 +128,7 @@ test("keyboard layouts: the digit row and the letter decide, not the sign", () =
   // A dead key, or a letter of another script, has no Latin letter: the code decides.
   expect(odynKey(key("Dead", "KeyT", alt), "mac", "pane")).toBe("new-agent");
   expect(odynKey(key("ц", "KeyW", alt), "windows", "pane")).toBe("close-agent");
+  expect(odynKey(key("о", "KeyJ", ctrl), "windows", "pane")).toBe("next-waiting");
 });
 
 test("near misses are not shortcuts", () => {
@@ -137,7 +145,8 @@ test("near misses are not shortcuts", () => {
 });
 
 test("on the wall no key goes to a session, and Odyn's keys never do", () => {
-  const names = ["Enter", "Escape", "ArrowUp", "ArrowDown", "Tab", " ", "/", "c", "v", "t", "w"];
+  const keys = ["Enter", "Escape", "ArrowUp", "ArrowDown", "Tab", " ", "/"];
+  const names = [...keys, "c", "v", "t", "w", "j"];
   const sets: Mods[] = [{}, ctrl, alt, shift, { metaKey: true }, { ...ctrl, ...shift }];
   for (const platform of PLATFORMS) {
     for (const mods of sets) {

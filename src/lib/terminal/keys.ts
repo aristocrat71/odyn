@@ -11,7 +11,12 @@ export type CodedKey = Key & Pick<KeyboardEvent, "code">;
 export type PaneAction = { send: string } | "focus-talk" | "copy" | null;
 export type TalkAction = { send: string } | "submit" | "clear" | null;
 /** What a shortcut of Odyn does. `project` counts the tabs from 0. */
-export type OdynAction = { project: number } | { cycle: 1 | -1 } | "new-agent" | "close-agent";
+export type OdynAction =
+  | { project: number }
+  | { cycle: 1 | -1 }
+  | "new-agent"
+  | "close-agent"
+  | "next-waiting";
 
 /** Where a key is pressed: with an agent open, in the talk bar, or on the wall. */
 export type Place =
@@ -100,11 +105,11 @@ export function talkKey(
 }
 
 // With Alt, macOS gives a sign such as "†" for a letter. Then the key's code decides.
-function altLetter(e: CodedKey, wanted: string) {
+function isLetter(e: CodedKey, wanted: string) {
   return /^[a-z]$/i.test(e.key) ? letter(e) === wanted : e.code === `Key${wanted.toUpperCase()}`;
 }
 
-/** Odyn's own shortcuts. The project keys are ⌘1 to ⌘9 on macOS and Ctrl+1 to Ctrl+9 elsewhere. */
+/** Odyn's own shortcuts. The project keys and "next waiting" use ⌘ on macOS and Ctrl elsewhere. */
 export function odynKey(e: CodedKey, platform: Platform, at: Place["at"]): OdynAction | null {
   const { ctrlKey: ctrl, altKey: alt, metaKey: meta, shiftKey: shift } = e;
   const tab = e.key === "Tab" || e.code === "Tab";
@@ -113,11 +118,12 @@ export function odynKey(e: CodedKey, platform: Platform, at: Place["at"]): OdynA
   const digit = /^Digit([1-9])$/.exec(e.code);
   const main = platform === "mac" ? meta && !ctrl : ctrl && !meta;
   if (digit && main && !alt && !shift) return { project: Number(digit[1]) - 1 };
+  if (main && !alt && !shift && isLetter(e, "j")) return "next-waiting";
   // In the talk bar Alt types signs. AltGr reports Ctrl with Alt, so it is not a shortcut.
   if (at === "talk" || !alt || ctrl || meta || shift) return null;
-  if (altLetter(e, "t")) return "new-agent";
+  if (isLetter(e, "t")) return "new-agent";
   // On the wall no agent shows as open, so there is none to close.
-  return altLetter(e, "w") && at === "pane" ? "close-agent" : null;
+  return isLetter(e, "w") && at === "pane" ? "close-agent" : null;
 }
 
 /** Where a key goes: to Odyn, to the open agent as bytes, or to the talk bar. Null: nowhere. */

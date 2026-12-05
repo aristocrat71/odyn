@@ -10,6 +10,7 @@
   import TalkBar from "$lib/TalkBar.svelte";
   import Wall from "$lib/Wall.svelte";
   import { agentOf, glyph, statusLabel, type Agent } from "$lib/agents";
+  import { nextWaiting, waitingList } from "$lib/attention";
   import * as store from "$lib/projects";
   import Terminal from "$lib/terminal/Terminal.svelte";
   import { begin, step, target, touch, type Cycle } from "$lib/mru";
@@ -58,6 +59,8 @@
   const here = $derived(agents.filter((agent) => agent.project === projectId));
   const open = $derived(agents.find((agent) => agent.id === openId));
   const running = $derived(open?.status === "running");
+  /** The agents of every project that wait on the owner, newest first. */
+  const waiting = $derived(waitingList(agents));
   const editedProject = $derived(projects.find((project) => project.id === editing?.id));
   const editedAgent = $derived(agents.find((agent) => agent.id === editing?.id));
 
@@ -76,6 +79,20 @@
     cycle = null;
   }
 
+  /** Opens an agent full screen in its own project, from any project. */
+  function jump(id: string) {
+    const agent = agents.find((agent) => agent.id === id);
+    if (!agent) return;
+    show(agent.project);
+    openAgent(id);
+  }
+
+  /** The "next waiting" key: each press opens the next agent that waits on the owner. */
+  function openNextWaiting() {
+    const next = nextWaiting(waiting, openId);
+    if (next) jump(next);
+  }
+
   /** One ⌃Tab or ⌃⇧Tab: a step through the open project's agents, as in the mock. */
   function cycleAgents(by: 1 | -1) {
     const ids = here.map((agent) => agent.id);
@@ -92,6 +109,7 @@
   function odyn(action: OdynAction) {
     if (action === "new-agent") return void newAgent();
     if (action === "close-agent") return open && close(open.id);
+    if (action === "next-waiting") return openNextWaiting();
     if ("cycle" in action) return cycleAgents(action.cycle);
     const wanted = projects[action.project];
     if (wanted) show(wanted.id);
