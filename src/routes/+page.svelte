@@ -3,6 +3,7 @@
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import AgentMeta from "$lib/AgentMeta.svelte";
+  import HelpPanel from "$lib/HelpPanel.svelte";
   import NamePanel from "$lib/NamePanel.svelte";
   import Rail from "$lib/Rail.svelte";
   import Tabs from "$lib/Tabs.svelte";
@@ -40,6 +41,8 @@
   let unsaved = $state<store.StoreProblem | null>(null);
   /** The project or agent whose name panel shows, and the element the panel hangs under. */
   let editing = $state<{ kind: "project" | "agent"; id: string; anchor: HTMLElement } | null>(null);
+  /** True while the help panel with the shortcuts shows. */
+  let help = $state(false);
   /** True after the owner asked to remove a project that has agents. */
   let confirming = $state(false);
   /** The agents that were open, the last one first. ⌃Tab walks through them. */
@@ -284,6 +287,14 @@
     else if (typeof action === "object") sendKeys(action.send);
   }
 
+  // Esc closes the help panel first. It does not go on to the talk bar or to the agent.
+  function onkeydowncapture(event: KeyboardEvent) {
+    if (!help || event.key !== "Escape") return;
+    help = false;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
   function onkeyup(event: KeyboardEvent) {
     if (event.key === "Control") endCycle();
   }
@@ -316,7 +327,7 @@
   });
 </script>
 
-<svelte:window {onkeydown} {onkeyup} {onmousedown} onblur={endCycle} />
+<svelte:window {onkeydown} {onkeydowncapture} {onkeyup} {onmousedown} onblur={endCycle} />
 
 <!-- The layout of the mock. -->
 <div class="app">
@@ -330,7 +341,10 @@
   />
   <Tabs
     {projects}
+    {platform}
+    {help}
     openId={projectId}
+    onhelp={() => (help = !help)}
     onopen={show}
     onadd={addProject}
     onedit={(id, tab) => edit("project", id, tab)}
@@ -404,6 +418,7 @@
   <div id="dock" hidden={!running}>
     <TalkBar bind:this={talk} {platform} onsend={sendCommand} onkey={sendKeys} onodyn={odyn} />
   </div>
+  {#if help}<HelpPanel {platform} onclose={() => (help = false)} />{/if}
   {#if editing && editedProject}
     {@const edited = editedProject}
     {@const count = agents.filter((agent) => agent.project === edited.id).length}

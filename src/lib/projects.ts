@@ -1,6 +1,7 @@
 // Projects: the frontend side of the commands in src-tauri/src/project.rs.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import type { Platform } from "$lib/terminal/keys";
 
 /** A folder with a name. `created_at` is UTC, as RFC 3339 text. */
 export type Project = { id: string; name: string; folder: string; created_at: string };
@@ -43,8 +44,9 @@ export function setStoreAside(): Promise<string> {
 }
 
 /** The shortcut shown on the tab at `index`. Only the first nine projects have one. */
-export function shortcut(index: number): string | null {
-  return index < 9 ? `⌘${index + 1}` : null;
+export function shortcut(index: number, platform: Platform): string | null {
+  if (index >= 9) return null;
+  return platform === "mac" ? `⌘${index + 1}` : `Ctrl+${index + 1}`;
 }
 
 /** The project that opens when the project `id` is removed: the next tab, else the one before. */

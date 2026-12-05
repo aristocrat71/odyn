@@ -1,8 +1,13 @@
 <script lang="ts">
   import { shortcut, type Project } from "$lib/projects";
+  import type { Platform } from "$lib/terminal/keys";
 
   type Props = {
     projects: Project[];
+    platform: Platform;
+    /** True while the help panel shows. */
+    help: boolean;
+    onhelp: () => void;
     /** The project whose agents show. */
     openId: string | null;
     onopen: (id: string) => void;
@@ -10,7 +15,7 @@
     /** The owner asks to rename or remove a project: a double click or a right click. */
     onedit: (id: string, tab: HTMLElement) => void;
   };
-  let { projects, openId, onopen, onadd, onedit }: Props = $props();
+  let { projects, platform, help, openId, onopen, onadd, onhelp, onedit }: Props = $props();
 
   function edit(event: MouseEvent, id: string) {
     event.preventDefault();
@@ -21,7 +26,7 @@
 <!-- The project tabs of the mock. The counts, the spinner and the hover text come in Step 2.7. -->
 <div id="tabs" role="tablist" aria-label="Projects">
   {#each projects as project, index (project.id)}
-    {@const keys = shortcut(index)}
+    {@const keys = shortcut(index, platform)}
     <button
       class="ptab"
       role="tab"
@@ -35,6 +40,15 @@
     </button>
   {/each}
   <button class="ib" aria-label="Add project" title="Add project" onclick={onadd}>+</button>
+  <div class="tools">
+    <button
+      class="ib"
+      aria-label="Keyboard shortcuts"
+      aria-controls="help"
+      aria-expanded={help}
+      onclick={onhelp}>?</button
+    >
+  </div>
 </div>
 
 <style>
@@ -82,9 +96,19 @@
     place-items: center;
     width: 30px;
     height: 30px;
-    margin-bottom: 3px;
     border-radius: 6px;
     font-size: 15px;
+  }
+  #tabs > .ib {
+    margin-bottom: 3px;
+  }
+  .tools {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+    padding: 0 0 6px 16px;
   }
   .ib:hover {
     background: var(--bg);

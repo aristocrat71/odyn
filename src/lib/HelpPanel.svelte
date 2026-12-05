@@ -1,0 +1,70 @@
+<script lang="ts">
+  import type { Platform } from "$lib/terminal/keys";
+
+  let { platform, onclose }: { platform: Platform; onclose: () => void } = $props();
+
+  let panel: HTMLElement;
+  const mac = $derived(platform === "mac");
+  // Hold Space and the things to say are not listed until voice is built.
+  const rows = $derived([
+    ["/", "Type a command"],
+    [mac ? "⌘1 to ⌘9" : "Ctrl+1 to Ctrl+9", "Switch project"],
+    [mac ? "⌃Tab, ⌃⇧Tab" : "Ctrl+Tab, Ctrl+Shift+Tab", "Cycle agents, most recent first"],
+    ["Esc", "Goes to the open agent: interrupt, close a menu"],
+    [mac ? "⌥T, ⌥W" : "Alt+T, Alt+W", "New agent, close agent"],
+  ]);
+
+  // A press outside the panel closes it, as in the mock. The "?" button closes it itself.
+  function onmousedown(event: MouseEvent) {
+    const target = event.target as Element;
+    if (!panel.contains(target) && !target.closest("[aria-controls='help']")) onclose();
+  }
+</script>
+
+<svelte:window {onmousedown} />
+
+<!-- The help panel of the mock. -->
+<div id="help" class="panel" bind:this={panel}>
+  <h2>Keyboard</h2>
+  <dl>
+    {#each rows as [keys, does] (keys)}
+      <dt>{keys}</dt>
+      <dd>{does}</dd>
+    {/each}
+  </dl>
+</div>
+
+<style>
+  .panel {
+    position: fixed;
+    z-index: 5;
+    right: 16px;
+    top: 56px;
+    width: min(440px, calc(100% - 24px));
+    max-height: calc(100% - 96px);
+    overflow: auto;
+    padding: 14px 16px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    box-shadow: 0 14px 36px rgb(0 0 0 / 0.3);
+  }
+  h2 {
+    margin: 0 0 8px;
+    font-size: 13px;
+  }
+  dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 6px 14px;
+    margin: 0;
+  }
+  dt {
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  dd {
+    margin: 0;
+    color: var(--dim);
+  }
+</style>

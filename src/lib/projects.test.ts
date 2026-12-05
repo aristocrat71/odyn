@@ -10,9 +10,12 @@ const project = (id: string): Project => ({
 });
 
 test("the first nine tabs show a shortcut", () => {
-  expect(shortcut(0)).toBe("⌘1");
-  expect(shortcut(8)).toBe("⌘9");
-  expect(shortcut(9)).toBeNull();
+  expect(shortcut(0, "mac")).toBe("⌘1");
+  expect(shortcut(8, "mac")).toBe("⌘9");
+  expect(shortcut(9, "mac")).toBeNull();
+  expect(shortcut(0, "windows")).toBe("Ctrl+1");
+  expect(shortcut(8, "linux")).toBe("Ctrl+9");
+  expect(shortcut(9, "linux")).toBeNull();
 });
 
 test("removing a project opens the next tab, else the one before", () => {
