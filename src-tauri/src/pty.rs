@@ -1,5 +1,6 @@
 //! Tauri commands for the sessions. The sessions and their logic are in `odyn-core`.
 
+use crate::hooks::Launcher;
 use odyn_core::launch::{self, StartFailure};
 use odyn_core::{Exit, ProjectId, Refused, Registry, Session, SessionId, SessionInfo, Size};
 use serde::Serialize;
@@ -48,6 +49,7 @@ fn with<T>(
 #[tauri::command]
 pub fn pty_start(
     registry: State<Registry>,
+    launcher: State<Launcher>,
     project: ProjectId,
     cols: u16,
     rows: u16,
@@ -57,7 +59,9 @@ pub fn pty_start(
     let project = registry
         .project(project)
         .ok_or(Refused::NoSuchProject.to_string())?;
-    let command = launch::claude(&project.folder, None).map_err(|error| error.to_string())?;
+    let command = launcher
+        .claude(&project.folder)
+        .map_err(|error| error.to_string())?;
     let (output, exit) = (send_output(on_output), send_exit(on_exit));
     registry
         .create(project.id, command, Size { rows, cols }, output, exit)
@@ -68,6 +72,7 @@ pub fn pty_start(
 #[tauri::command]
 pub fn pty_restart(
     registry: State<Registry>,
+    launcher: State<Launcher>,
     id: SessionId,
     cols: u16,
     rows: u16,
@@ -75,7 +80,9 @@ pub fn pty_restart(
     on_exit: Channel<Ended>,
 ) -> Result<SessionInfo, String> {
     let info = registry.info(id).ok_or("no such session")?;
-    let command = launch::claude(&info.folder, None).map_err(|error| error.to_string())?;
+    let command = launcher
+        .claude(&info.folder)
+        .map_err(|error| error.to_string())?;
     let (output, exit) = (send_output(on_output), send_exit(on_exit));
     registry
         .restart(id, command, Size { rows, cols }, output, exit)
@@ -98,10 +105,12 @@ pub fn pty_rename(
     renamed.map_err(|refused| refused.to_string())
 }
 
-/// Sends key bytes to the session.
+/// Sends key bytes to the session. Some keys change its status: no hook reports them.
 #[tauri::command]
 pub fn pty_write(registry: State<Registry>, id: SessionId, data: String) -> Result<(), String> {
-    with(&registry, id, |session| session.write(data.as_bytes()))
+    with(&registry, id, |session| session.write(data.as_bytes()))?;
+    registry.keys_sent(id, data.as_bytes());
+    Ok(())
 }
 
 /// Sends a talk bar command: one bracketed paste, then Enter.

@@ -1,12 +1,29 @@
-//! Starts the listener for `odyn notify`. The socket and its rules are in `odyn-core`.
+//! Starts the listener for `odyn notify`, and sends each change of a session's status
+//! to the page. The socket and the status rules are in `odyn-core`.
 
-use odyn_core::Registry;
 use odyn_core::socket::{self, Listener};
-use tauri::{App, Manager};
+use odyn_core::status::Report;
+use odyn_core::{Registry, SessionId};
+use serde::Serialize;
+use tauri::{App, Emitter, Manager};
+
+/// The event that tells the page the new status of a session.
+const STATUS: &str = "session-status";
+
+/// `status` is null when the status is cleared: the session's program started again.
+#[derive(Clone, Serialize)]
+struct Change<'a> {
+    id: SessionId,
+    status: Option<&'a Report>,
+}
 
 /// Listens for the status events of the hooks, for as long as the app runs. Without
 /// a listener the panes still work, and only their status is missing.
 pub fn listen(app: &App) {
+    let handle = app.handle().clone();
+    app.state::<Registry>().watch_status(move |id, status| {
+        let _ = handle.emit(STATUS, Change { id, status });
+    });
     let Some(address) = socket::default_address() else {
         return;
     };
