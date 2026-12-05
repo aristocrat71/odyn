@@ -138,6 +138,18 @@ impl Store {
         Ok(())
     }
 
+    /// Renames the file to `<name>.broken-<UTC time>`, so a new file can take its place.
+    /// Gives the new path. The content is not touched.
+    pub fn set_aside(&self) -> io::Result<PathBuf> {
+        let aside = self.beside(&format!(".broken-{}", Timestamp::now().file_stamp()));
+        // A rename would replace a file that was set aside in the same second.
+        if aside.exists() {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        fs::rename(&self.path, &aside)?;
+        Ok(aside)
+    }
+
     /// The path of the store file with `suffix` after its name.
     fn beside(&self, suffix: &str) -> PathBuf {
         let mut name = self.path.file_name().unwrap_or_default().to_os_string();

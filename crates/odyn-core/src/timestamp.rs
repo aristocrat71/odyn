@@ -15,6 +15,14 @@ impl Timestamp {
     pub fn now() -> Self {
         Self(OffsetDateTime::now_utc())
     }
+
+    /// The time in UTC as text that every file system takes, for example `20261204T101500Z`.
+    pub fn file_stamp(&self) -> String {
+        let (date, time) = (self.0.date(), self.0.time());
+        let (year, month, day) = (date.year(), date.month() as u8, date.day());
+        let (hour, minute, second) = time.as_hms();
+        format!("{year:04}{month:02}{day:02}T{hour:02}{minute:02}{second:02}Z")
+    }
 }
 
 impl FromStr for Timestamp {
@@ -68,6 +76,12 @@ mod tests {
         let at = Timestamp::now();
         let json = serde_json::to_string(&at).unwrap();
         assert_eq!(serde_json::from_str::<Timestamp>(&json).unwrap(), at);
+    }
+
+    #[test]
+    fn the_file_stamp_is_utc_with_no_character_a_file_name_cannot_have() {
+        let at: Timestamp = "2026-12-04T15:45:09+05:30".parse().unwrap();
+        assert_eq!(at.file_stamp(), "20261204T101509Z");
     }
 
     #[test]
