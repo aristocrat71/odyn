@@ -1,5 +1,5 @@
-//! Every session of the app, in the order of creation. Each session has its own PTY.
-//! The registry owns the sessions, so it works without the desktop app.
+//! The projects, and every session of the app in the order of creation. Each session
+//! has its own PTY. The registry owns them all, so it works without the desktop app.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use serde::Serialize;
 
 use crate::pty::{CommandBuilder, Exit, Size};
-use crate::{Session, SessionId, Timestamp};
+use crate::{Project, ProjectId, Projects, Refused, Session, SessionId, Timestamp};
 
 /// Whether the program of a session runs. Finer status comes from hooks, later.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -37,15 +37,40 @@ struct Entry {
     session: Arc<Session>,
 }
 
-type Entries = Mutex<Vec<Entry>>;
+#[derive(Default)]
+struct Inner {
+    projects: Projects,
+    entries: Vec<Entry>,
+}
 
-/// All sessions. A session that ended by itself stays listed until it is closed.
+/// One lock for projects and sessions, so a rule about both sees one state.
+type Shared = Mutex<Inner>;
+
+/// All projects and sessions. A session that ended by itself stays listed until it is closed.
 #[derive(Default)]
 pub struct Registry {
-    entries: Arc<Entries>,
+    inner: Arc<Shared>,
 }
 
 impl Registry {
+    /// Adds `folder` as a project. See `Projects::add`.
+    pub fn add_project(&self, folder: &Path) -> Project {
+        lock(&self.inner).projects.add(folder)
+    }
+
+    /// The projects, in the order of their tabs.
+    pub fn projects(&self) -> Vec<Project> {
+        lock(&self.inner).projects.list().to_vec()
+    }
+
+    pub fn project(&self, id: ProjectId) -> Option<Project> {
+        lock(&self.inner).projects.get(id).cloned()
+    }
+
+    pub fn rename_project(&self, id: ProjectId, name: &str) -> Result<Project, Refused> {
+        lock(&self.inner).projects.rename(id, name)
+    }
+
     /// Starts `command` as a new session. The callbacks are those of `Session::start`.
     pub fn create(
         &self,
@@ -57,7 +82,7 @@ impl Registry {
     ) -> io::Result<SessionInfo> {
         let id = SessionId::generate();
         // The lock is held over the start, so a program that ends at once finds its entry.
-        let mut entries = lock(&self.entries);
+        let mut inner = lock(&self.inner);
         let session = Session::start(command, size, on_output, self.record_exit(id, on_exit))?;
         let info = SessionInfo {
             id,
@@ -65,7 +90,7 @@ impl Registry {
             created_at: Timestamp::now(),
             state: RunState::Running,
         };
-        entries.push(Entry {
+        inner.entries.push(Entry {
             info: info.clone(),
             session: Arc::new(session),
         });
@@ -81,11 +106,10 @@ impl Registry {
         on_output: impl FnMut(Vec<u8>) + Send + 'static,
         on_exit: impl FnOnce(Exit) + Send + 'static,
     ) -> io::Result<SessionInfo> {
-        let mut entries = lock(&self.entries);
-        let entry = entries
-            .iter_mut()
-            .find(|entry| entry.info.id == id)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no such session"))?;
+        let mut inner = lock(&self.inner);
+        let entry = inner.entries.iter_mut().find(|entry| entry.info.id == id);
+        let entry =
+            entry.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no such session"))?;
         if entry.info.state == RunState::Running {
             return Err(io::Error::other("the session is still running"));
         }
@@ -97,8 +121,12 @@ impl Registry {
 
     /// The sessions, oldest first.
     pub fn list(&self) -> Vec<SessionInfo> {
-        let entries = lock(&self.entries);
-        entries.iter().map(|entry| entry.info.clone()).collect()
+        let inner = lock(&self.inner);
+        inner
+            .entries
+            .iter()
+            .map(|entry| entry.info.clone())
+            .collect()
     }
 
     pub fn info(&self, id: SessionId) -> Option<SessionInfo> {
@@ -107,8 +135,8 @@ impl Registry {
 
     /// The session itself, for input and resize. The registry is not locked while it is used.
     pub fn get(&self, id: SessionId) -> Option<Arc<Session>> {
-        let entries = lock(&self.entries);
-        let entry = entries.iter().find(|entry| entry.info.id == id)?;
+        let inner = lock(&self.inner);
+        let entry = inner.entries.iter().find(|entry| entry.info.id == id)?;
         Some(Arc::clone(&entry.session))
     }
 
@@ -116,7 +144,7 @@ impl Registry {
     /// Returns false when there is no such session.
     pub fn close(&self, id: SessionId) -> bool {
         let removed = {
-            let mut entries = lock(&self.entries);
+            let entries = &mut lock(&self.inner).entries;
             let at = entries.iter().position(|entry| entry.info.id == id);
             at.map(|at| entries.remove(at))
         };
@@ -129,9 +157,9 @@ impl Registry {
         }
     }
 
-    /// Closes every session.
+    /// Closes every session. The projects stay.
     pub fn close_all(&self) {
-        let removed = std::mem::take(&mut *lock(&self.entries));
+        let removed = std::mem::take(&mut lock(&self.inner).entries);
         for entry in removed {
             let _ = entry.session.stop();
         }
@@ -144,10 +172,10 @@ impl Registry {
         on_exit: impl FnOnce(Exit) + Send + 'static,
     ) -> impl FnOnce(Exit) + Send + 'static {
         // A weak link: the session's thread must not keep a dropped registry alive.
-        let entries: Weak<Entries> = Arc::downgrade(&self.entries);
+        let inner: Weak<Shared> = Arc::downgrade(&self.inner);
         move |exit| {
-            if let Some(entries) = entries.upgrade() {
-                let mut entries = lock(&entries);
+            if let Some(inner) = inner.upgrade() {
+                let entries = &mut lock(&inner).entries;
                 if let Some(entry) = entries.iter_mut().find(|entry| entry.info.id == id) {
                     entry.info.state = RunState::Exited { code: exit.code };
                 }
@@ -157,13 +185,28 @@ impl Registry {
     }
 }
 
-fn lock(entries: &Entries) -> MutexGuard<'_, Vec<Entry>> {
-    entries.lock().unwrap_or_else(PoisonError::into_inner)
+fn lock(inner: &Shared) -> MutexGuard<'_, Inner> {
+    inner.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_registry_holds_the_projects_in_tab_order() {
+        let registry = Registry::default();
+        let odyn = registry.add_project(Path::new("/code/odyn"));
+        let tablo = registry.add_project(Path::new("/code/tablo"));
+        assert_eq!(registry.add_project(Path::new("/code/odyn")), odyn);
+
+        let renamed = registry.rename_project(tablo.id, "Tablo app").unwrap();
+        assert_eq!(registry.projects(), [odyn.clone(), renamed.clone()]);
+        assert_eq!(registry.project(tablo.id), Some(renamed));
+        assert!(registry.rename_project(odyn.id, "tablo APP").is_err());
+        registry.close_all();
+        assert_eq!(registry.projects().len(), 2);
+    }
 
     #[test]
     fn session_info_travels_as_snake_case_json_with_a_utc_time() {
