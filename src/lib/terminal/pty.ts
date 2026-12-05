@@ -65,6 +65,11 @@ export function restartClaude(id: string, size: Size, onOutput: OnOutput, onExit
   return start("pty_restart", { id, ...size }, onOutput, onExit);
 }
 
+/** Renames a session. A rejection carries a sentence, for example that the name is in use. */
+export function renameSession(id: string, name: string): Promise<SessionInfo> {
+  return invoke<SessionInfo>("pty_rename", { id, name });
+}
+
 /** Every session the core holds, oldest first. */
 export function listSessions(): Promise<SessionInfo[]> {
   return invoke<SessionInfo[]>("pty_list");

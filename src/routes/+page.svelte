@@ -3,6 +3,7 @@
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import AgentMeta from "$lib/AgentMeta.svelte";
+  import NamePanel from "$lib/NamePanel.svelte";
   import Rail from "$lib/Rail.svelte";
   import Tabs from "$lib/Tabs.svelte";
   import TalkBar from "$lib/TalkBar.svelte";
@@ -34,6 +35,10 @@
   let openId = $state<string | null>(null);
   /** A sentence about something that failed, and the project to start an agent in again. */
   let problem = $state<{ sentence: string; retry?: string } | null>(null);
+  /** The project or agent whose name panel shows, and the element the panel hangs under. */
+  let editing = $state<{ kind: "project" | "agent"; id: string; anchor: HTMLElement } | null>(null);
+  /** True after the owner asked to remove a project that has agents. */
+  let confirming = $state(false);
   const panes: Record<string, Terminal | undefined> = $state({});
   const live = new Map<string, Live>();
   // The size of the pane that showed last. A new agent starts with it.
@@ -43,6 +48,8 @@
   const here = $derived(agents.filter((agent) => agent.project === projectId));
   const open = $derived(agents.find((agent) => agent.id === openId));
   const running = $derived(open?.status === "running");
+  const editedProject = $derived(projects.find((project) => project.id === editing?.id));
+  const editedAgent = $derived(agents.find((agent) => agent.id === editing?.id));
 
   /** Opens a project on its wall, as in the mock. */
   function show(id: string) {
@@ -64,6 +71,42 @@
       problem = { sentence: String(error) };
       return false;
     }
+  }
+
+  function edit(kind: "project" | "agent", id: string, anchor: HTMLElement) {
+    confirming = false;
+    editing = { kind, id, anchor };
+  }
+
+  async function renameProject(id: string, name: string) {
+    const renamed = await store.renameProject(id, name);
+    projects = projects.map((project) => (project.id === id ? renamed : project));
+  }
+
+  async function renameAgent(agent: Agent, name: string) {
+    agent.name = (await pty.renameSession(agent.id, name)).name;
+  }
+
+  /** Removes a project. Its agents close with it, so the owner confirms that first. */
+  async function removeProject(id: string, say: (sentence: string) => void) {
+    const mine = agents.filter((agent) => agent.project === id);
+    if (mine.length && !confirming) {
+      confirming = true;
+      return;
+    }
+    try {
+      await store.removeProject(id, confirming);
+    } catch (error) {
+      return say(String(error));
+    }
+    for (const agent of mine) live.delete(agent.id);
+    agents = agents.filter((agent) => agent.project !== id);
+    if (id === projectId) {
+      projectId = store.neighbour(projects, id);
+      openId = null;
+    }
+    projects = projects.filter((project) => project.id !== id);
+    editing = null;
   }
 
   // With no project yet, "Start a new agent" asks for the project's folder first.
@@ -170,6 +213,11 @@
 
   // Keys pressed outside the talk bar. On the wall no agent is open, so no key goes to one.
   function onkeydown(event: KeyboardEvent) {
+    if (editing) {
+      // A panel is open: Esc closes it, and no key goes to an agent.
+      if (event.key === "Escape") editing = null;
+      return;
+    }
     if (event.target instanceof HTMLTextAreaElement || !open) return;
     if (isCloseKey(event)) {
       event.preventDefault();
@@ -219,13 +267,24 @@
     onwall={() => (openId = null)}
     oncreate={newAgent}
     onopen={(id) => (openId = id)}
+    onedit={(id, entry) => edit("agent", id, entry)}
   />
-  <Tabs {projects} openId={projectId} onopen={show} onadd={addProject} onedit={() => {}} />
+  <Tabs
+    {projects}
+    openId={projectId}
+    onopen={show}
+    onadd={addProject}
+    onedit={(id, tab) => edit("project", id, tab)}
+  />
   <main id="main" class:staged={open !== undefined}>
     {#if open}
       {@const agent = open}
       <header>
-        <span class="tnm">{agent.name}</span>
+        <button
+          class="tnm"
+          title="Rename {agent.name}"
+          onclick={(event) => edit("agent", agent.id, event.currentTarget)}>{agent.name}</button
+        >
         <span class="tst">
           <span class="st {glyph(agent)}" aria-hidden="true"></span>{statusLabel(agent)}
         </span>
@@ -278,6 +337,34 @@
   <div id="dock" hidden={!running}>
     <TalkBar bind:this={talk} {platform} onsend={sendCommand} onkey={sendKeys} />
   </div>
+  {#if editing && editedProject}
+    {@const edited = editedProject}
+    {@const count = agents.filter((agent) => agent.project === edited.id).length}
+    <NamePanel
+      label="Project name"
+      name={edited.name}
+      anchor={editing.anchor}
+      onrename={(name) => renameProject(edited.id, name)}
+      onclose={() => (editing = null)}
+    >
+      {#snippet children(say)}
+        <p class="folder">{edited.folder}</p>
+        {#if confirming}<p>{store.removeWarning(edited.name, count)}</p>{/if}
+        <button class="btn" type="button" onclick={() => removeProject(edited.id, say)}>
+          {confirming ? "Close agents and remove" : "Remove project"}
+        </button>
+      {/snippet}
+    </NamePanel>
+  {:else if editing && editedAgent}
+    {@const edited = editedAgent}
+    <NamePanel
+      label="Agent name"
+      name={edited.name}
+      anchor={editing.anchor}
+      onrename={(name) => renameAgent(edited, name)}
+      onclose={() => (editing = null)}
+    />
+  {/if}
 </div>
 
 <style>
@@ -323,6 +410,9 @@
   }
   .empty p {
     margin: 0;
+  }
+  .folder {
+    font: 12px var(--mono);
   }
   #dock {
     grid-column: 2;

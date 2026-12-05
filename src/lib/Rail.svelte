@@ -9,8 +9,15 @@
     onwall: () => void;
     oncreate: () => void;
     onopen: (id: string) => void;
+    /** The owner asks to rename an agent, with a right click. */
+    onedit: (id: string, entry: HTMLElement) => void;
   };
-  let { agents, openId, onwall, oncreate, onopen }: Props = $props();
+  let { agents, openId, onwall, oncreate, onopen, onedit }: Props = $props();
+
+  function edit(event: MouseEvent, id: string) {
+    event.preventDefault();
+    onedit(id, event.currentTarget as HTMLElement);
+  }
 </script>
 
 <!-- The left bar of the mock. `agents` are those of the open project. -->
@@ -30,6 +37,7 @@
         class:on={agent.id === openId}
         aria-label="{name}, {statusLabel(agent)}. Open large."
         onclick={() => onopen(agent.id)}
+        oncontextmenu={(event) => edit(event, agent.id)}
       >
         <span class="st {glyph(agent)}" aria-hidden="true"></span>
         <b>{name}</b>
