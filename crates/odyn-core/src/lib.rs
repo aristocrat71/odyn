@@ -21,7 +21,7 @@ pub use details::Details;
 pub use event::{AttentionReason, Event, EventKind, InputSource, SessionStatus};
 pub use id::{EventId, ProjectId, SessionId};
 pub use name::NameError;
-pub use notice::{Notice, NoticeError};
+pub use notice::{Message, Notice, NoticeError};
 pub use project::{Project, Projects, Refused};
 pub use pty::{CommandBuilder, Exit, Pty, Size};
 pub use registry::{Registry, Reported, RunState, SessionInfo, StoreProblem};

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use odyn_core::status::{Report, Status};
 use odyn_core::{AttentionReason, CommandBuilder, Event, EventId, EventKind, Notice, Registry};
-use odyn_core::{SessionId, Size, Timestamp};
+use odyn_core::{NoticeError, SessionId, Size, Timestamp};
 
 const SIZE: Size = Size { rows: 24, cols: 80 };
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -167,4 +167,73 @@ fn an_exit_with_no_session_end_gives_ended_and_a_restart_clears_it() {
     assert_eq!(fixture.heard(), Some((Status::Ended, None)));
     registry.stop_all();
     assert_eq!(registry.reported(id).unwrap().status, None);
+}
+
+/// The details of the status line: kept with the folder inside the project, and told once.
+#[test]
+fn the_details_of_a_running_session_are_kept_and_cleared_by_a_restart() {
+    use odyn_core::Details;
+    use odyn_core::details::Update;
+
+    let mut fixture = fixture();
+    let (tx, heard) = mpsc::channel();
+    fixture.registry.watch_details(move |id, details| {
+        let _ = tx.send((id, details.cloned()));
+    });
+    let details = |folder: &str, context| Details {
+        folder: Some(folder.into()),
+        model: Some("Opus 5.5".into()),
+        context,
+    };
+    let send = |details: Details, session| {
+        let line = Update { session, details }.to_line();
+        fixture.registry.notify(&line)
+    };
+    let known = |fixture: &Fixture| fixture.registry.reported(fixture.id).unwrap().details;
+
+    send(details("/tmp/src/app", None), fixture.id).unwrap();
+    let inside = Some(details("src/app", None));
+    assert_eq!(
+        heard.recv_timeout(TIMEOUT).unwrap(),
+        (fixture.id, inside.clone())
+    );
+    assert_eq!(known(&fixture), inside);
+    // The same details again are not news. A folder outside the project keeps its path.
+    send(details("/tmp/src/app", None), fixture.id).unwrap();
+    send(details("/var/log", Some(41)), fixture.id).unwrap();
+    let outside = Some(details("/var/log", Some(41)));
+    assert_eq!(
+        heard.recv_timeout(TIMEOUT).unwrap(),
+        (fixture.id, outside.clone())
+    );
+    let other = send(details("/tmp", None), SessionId::generate());
+    assert!(matches!(other, Err(NoticeError::NoSuchSession(_))));
+    let broken = format!(
+        r#"{{"session":"{}","details":{{"context":"full"}}}}"#,
+        fixture.id
+    );
+    let refused = fixture.registry.notify(broken.as_bytes());
+    assert!(matches!(refused, Err(NoticeError::Format(_))));
+    // The details do not touch the status, and the status does not touch them.
+    fixture.hook(tool_started());
+    assert_eq!(known(&fixture), outside);
+
+    // An ended program keeps its details, and takes no new ones. A new program starts clean.
+    fixture
+        .registry
+        .get(fixture.id)
+        .unwrap()
+        .write(b"\n")
+        .unwrap();
+    while fixture.heard() != Some((Status::Ended, None)) {}
+    send(details("/tmp", Some(50)), fixture.id).unwrap();
+    assert_eq!(known(&fixture), outside);
+    let (on_output, output) = output();
+    let restarted = fixture
+        .registry
+        .restart(fixture.id, shell(), SIZE, on_output, |_| {});
+    restarted.unwrap();
+    fixture.output = output;
+    assert_eq!(heard.recv_timeout(TIMEOUT).unwrap(), (fixture.id, None));
+    assert_eq!(known(&fixture), None);
 }

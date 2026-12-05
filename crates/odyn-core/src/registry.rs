@@ -7,12 +7,13 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use serde::Serialize;
 
+use crate::details::{Details, Update};
 use crate::name;
-use crate::notice::{PROJECT_ENV, SESSION_ENV};
+use crate::notice::{Message, PROJECT_ENV, SESSION_ENV};
 use crate::pty::{CommandBuilder, Exit, Size};
 use crate::status::{self, Report};
 use crate::store::{self, Saved, SavedSession, Store};
-use crate::{Event, EventId, EventKind, Notice, NoticeError};
+use crate::{Event, EventId, EventKind, NoticeError};
 use crate::{Project, ProjectId, Projects, Refused, Session, SessionId, Timestamp};
 
 /// Whether the program of a session runs. Finer status comes from hooks, later.
@@ -60,6 +61,8 @@ pub struct Reported {
     pub agent_session_id: Option<String>,
     /// The status that the events add up to. Only a session with a program has one.
     pub status: Option<Report>,
+    /// The folder inside the project, the model and the context use, from the status line.
+    pub details: Option<Details>,
 }
 
 /// Why the projects and sessions are not saved now.
@@ -73,6 +76,7 @@ pub struct StoreProblem {
 
 type Watcher = Box<dyn Fn(Option<&StoreProblem>) + Send>;
 type StatusWatcher = Box<dyn Fn(SessionId, Option<&Report>) + Send>;
+type DetailsWatcher = Box<dyn Fn(SessionId, Option<&Details>) + Send>;
 
 #[derive(Default)]
 struct Inner {
@@ -83,6 +87,7 @@ struct Inner {
     problem: Option<StoreProblem>,
     watcher: Option<Watcher>,
     status_watcher: Option<StatusWatcher>,
+    details_watcher: Option<DetailsWatcher>,
 }
 
 /// One lock for projects and sessions, so a rule about both sees one state.
@@ -122,6 +127,11 @@ impl Registry {
     /// Calls `watcher` with each new status of a session, and with `None` when it is cleared.
     pub fn watch_status(&self, watcher: impl Fn(SessionId, Option<&Report>) + Send + 'static) {
         lock(&self.inner).status_watcher = Some(Box::new(watcher));
+    }
+
+    /// Calls `watcher` with the new details of a session, and with `None` when they are cleared.
+    pub fn watch_details(&self, watcher: impl Fn(SessionId, Option<&Details>) + Send + 'static) {
+        lock(&self.inner).details_watcher = Some(Box::new(watcher));
     }
 
     /// Renames a store file that cannot be read, and saves what Odyn holds now in its
@@ -253,6 +263,7 @@ impl Registry {
         entry.reported.last_event = None;
         entry.reported.agent_session_id = None;
         inner.set_status(at, None);
+        inner.set_details(at, None);
         Ok(inner.entries[at].info.clone())
     }
 
@@ -289,10 +300,13 @@ impl Registry {
         entry.session.clone()
     }
 
-    /// Takes one message of `odyn notify` and records its event on the session.
-    /// A message that is broken, or for no session, changes nothing.
+    /// Takes one message of `odyn notify` or `odyn statusline` and records it on the
+    /// session. A message that is broken, or for no session, changes nothing.
     pub fn notify(&self, message: &[u8]) -> Result<(), NoticeError> {
-        let notice = Notice::parse(message)?;
+        let notice = match Message::parse(message)? {
+            Message::Status(notice) => notice,
+            Message::Details(update) => return lock(&self.inner).update_details(update),
+        };
         let id = notice.event.session;
         let mut inner = lock(&self.inner);
         let found = inner.entries.iter().position(|entry| entry.info.id == id);
@@ -445,6 +459,32 @@ impl Inner {
         entry.reported.status = status;
         if let Some(watcher) = &self.status_watcher {
             watcher(entry.info.id, entry.reported.status.as_ref());
+        }
+    }
+
+    /// Records the details of a session, with the folder as a path inside its project.
+    fn update_details(&mut self, update: Update) -> Result<(), NoticeError> {
+        let id = update.session;
+        let found = self.entries.iter().position(|entry| entry.info.id == id);
+        let at = found.ok_or(NoticeError::NoSuchSession(id))?;
+        let info = &self.entries[at].info;
+        // A late status line of a program that has ended says nothing about the next one.
+        if info.state == RunState::Running {
+            let details = update.details.inside(&info.folder);
+            self.set_details(at, Some(details));
+        }
+        Ok(())
+    }
+
+    /// Sets the details of the session at `at` and tells the watcher, if they changed.
+    fn set_details(&mut self, at: usize, details: Option<Details>) {
+        let entry = &mut self.entries[at];
+        if entry.reported.details == details {
+            return;
+        }
+        entry.reported.details = details;
+        if let Some(watcher) = &self.details_watcher {
+            watcher(entry.info.id, entry.reported.details.as_ref());
         }
     }
 
