@@ -69,6 +69,14 @@ impl Session {
         self.write(&paste::command_bytes(text))
     }
 
+    /// Types the paths of dropped files, as one paste with no Enter.
+    pub fn drop_paths(&self, paths: &[String]) -> io::Result<()> {
+        match paste::dropped_paths_bytes(paths) {
+            Some(bytes) => self.write(&bytes),
+            None => Ok(()),
+        }
+    }
+
     pub fn resize(&self, size: Size) -> io::Result<()> {
         lock(&self.pty).resize(size)
     }
