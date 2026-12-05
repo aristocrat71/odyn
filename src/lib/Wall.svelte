@@ -2,30 +2,56 @@
   import type { Snippet } from "svelte";
   import AgentMeta from "$lib/AgentMeta.svelte";
   import { glyph, startLabel, statusLabel, type Agent } from "$lib/agents";
+  import { view, type View } from "$lib/wall";
 
   type Props = {
+    /** The agents of every project. Each keeps its terminal, also while it does not show. */
     agents: Agent[];
+    projectId: string | null;
+    /** The agent that shows large, alone and with no frame. Null shows the tiles. */
+    openId: string | null;
     onopen: (id: string) => void;
     /** The owner asks to resume a stopped agent, or to start it again. */
     onstart: (agent: Agent) => void;
-    /** What shows when there is no agent. */
+    /** The agent's terminal. It stays the same one in a tile and large. */
+    terminal: Snippet<[Agent, View]>;
+    /** What shows when the project has no agent. */
     empty: Snippet;
   };
-  let { agents, onopen, onstart, empty }: Props = $props();
+  let { agents, projectId, openId, onopen, onstart, terminal, empty }: Props = $props();
+
+  let grid: HTMLDivElement;
+  let last: string | null = null;
 
   function start(event: MouseEvent, agent: Agent) {
     event.stopPropagation();
     onstart(agent);
   }
+
+  // Back from an agent: the wall shows that agent's tile again, also far down a long wall.
+  $effect(() => {
+    if (openId) return void (last = openId);
+    const tile = [...grid.children].find((tile) => (tile as HTMLElement).dataset.id === last);
+    tile?.scrollIntoView({ block: "nearest" });
+    last = null;
+  });
 </script>
 
-<!-- The wall of the mock, with its tiles. The live terminals in the tiles come in Step 2.11. -->
-{#if agents.length}
-  <div class="grid">
-    {#each agents as agent (agent.id)}
-      {@const name = agent.name}
-      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-      <article class="tile {glyph(agent)}" aria-label="Agent {name}" onclick={() => onopen(agent.id)}>
+<!-- The wall of the mock. An open agent is its own tile, made as large as the main area. -->
+<div class="grid" class:staged={openId !== null} bind:this={grid}>
+  {#each agents as agent (agent.id)}
+    {@const name = agent.name}
+    {@const shown = view(agent, projectId, openId)}
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+    <article
+      class="tile {glyph(agent)}"
+      class:large={shown === "large"}
+      hidden={shown === "hidden"}
+      data-id={agent.id}
+      aria-label="Agent {name}"
+      onclick={() => shown === "tile" && onopen(agent.id)}
+    >
+      {#if shown !== "large"}
         <header>
           <button class="tnm" title="Open {name}">{name}</button>
           <span class="tst">
@@ -36,11 +62,12 @@
           {/if}
           <AgentMeta {agent} />
         </header>
-        <div class="term"><div class="embed">Open the agent to see its terminal.</div></div>
-      </article>
-    {/each}
-  </div>
-{:else}
+      {/if}
+      {@render terminal(agent, shown)}
+    </article>
+  {/each}
+</div>
+{#if openId === null && !agents.some((agent) => agent.project === projectId)}
   {@render empty()}
 {/if}
 
@@ -49,6 +76,11 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
     gap: 12px;
+  }
+  .grid.staged {
+    display: flex;
+    flex: 1;
+    min-height: 0;
   }
   .tile {
     display: flex;
@@ -60,6 +92,16 @@
     border: 1px solid var(--line);
     border-radius: 6px;
     cursor: pointer;
+  }
+  .tile[hidden] {
+    display: none;
+  }
+  .tile.large {
+    flex: 1;
+    height: auto;
+    border: 0;
+    border-radius: 0;
+    cursor: auto;
   }
   .tile:hover {
     border-color: var(--dim);
@@ -86,15 +128,8 @@
     flex-basis: 100%;
     margin: -3px 0 2px;
   }
-  .term {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    padding: 8px 12px 10px;
-  }
-  .embed {
-    margin: auto;
-    color: var(--dim);
-    font: 13px var(--mono);
+  /* The mock shows the text of a stopped tile in the dim colour. */
+  .tile.stopped:not(.large) :global(.term) {
+    opacity: 0.6;
   }
 </style>

@@ -15,7 +15,7 @@
   import * as store from "$lib/projects";
   import Terminal from "$lib/terminal/Terminal.svelte";
   import { begin, step, target, touch, type Cycle } from "$lib/mru";
-  import { tileSize, type Size } from "$lib/wall";
+  import { drawsWithWebgl, tileSize, type Size } from "$lib/wall";
   import { platformOf, routeKey, type OdynAction } from "$lib/terminal/keys";
   import * as pty from "$lib/terminal/pty";
 
@@ -252,16 +252,10 @@
     fail(FAILURES[ended.failure], agent.project, fresh);
   }
 
-  /** Opens a stopped agent large and starts Claude Code in it. A hidden pane has no size. */
-  function startIn(agent: Agent, resume = agent.resumable) {
-    problem = null;
-    openAgent(agent.id);
-    return restart(agent, resume);
-  }
-
-  /** Starts Claude Code in a stopped agent: with its conversation, or with a new one. */
+  /** Starts Claude Code in a stopped agent where it shows: with its conversation, or a new one. */
   async function restart(agent: Agent, resume = agent.resumable) {
     const { id } = agent;
+    problem = null;
     agent.status = "running";
     agent.report = null;
     agent.details = null;
@@ -293,7 +287,9 @@
       live.set(id, { ready: false, queue: [] });
       agents.push(agentOf(info));
       const agent = agents.find((agent) => agent.id === id);
-      if (agent) await startIn(agent);
+      // As in the mock: it resumes on the wall, and large only when another agent is open.
+      if (agent && openId) openAgent(id);
+      if (agent) await restart(agent);
     } catch (error) {
       problem = { sentence: String(error) };
     }
@@ -475,49 +471,50 @@
         <button class="btn" onclick={() => (openId = null)}>Back</button>
         <AgentMeta {agent} />
       </header>
-    {:else}
-      {#if problem && (problem.retry ?? projectId) === projectId}
-        {@const retry = problem.retry}
-        {@const fresh = agents.find((agent) => agent.id === problem?.fresh)}
-        <div class="empty" role="alert">
-          <p>{problem.sentence}</p>
-          {#if retry}
-            <button class="btn" onclick={() => create(retry)}>Try again</button>
-          {/if}
-          {#if fresh && fresh.status !== "running"}
-            <button class="btn" onclick={() => startIn(fresh, false)}>Start again</button>
-          {/if}
-        </div>
-      {/if}
-      <Wall agents={here} onopen={openAgent} onstart={(agent) => startIn(agent)}>
-        {#snippet empty()}
-          {#if problem?.retry !== projectId}
-            <div class="empty" role="status">
-              {#if project}
-                <p>No agents are running in {project.name}.</p>
-                <button class="btn" onclick={newAgent}>New agent</button>
-              {:else}
-                <p>No projects yet. Add a project folder to start Claude Code in it.</p>
-                <button class="btn" onclick={addProject}>Add project</button>
-              {/if}
-            </div>
-          {/if}
-        {/snippet}
-      </Wall>
+    {:else if problem && (problem.retry ?? projectId) === projectId}
+      {@const retry = problem.retry}
+      {@const fresh = agents.find((agent) => agent.id === problem?.fresh)}
+      <div class="empty" role="alert">
+        <p>{problem.sentence}</p>
+        {#if retry}
+          <button class="btn" onclick={() => create(retry)}>Try again</button>
+        {/if}
+        {#if fresh && fresh.status !== "running"}
+          <button class="btn" onclick={() => restart(fresh, false)}>Start again</button>
+        {/if}
+      </div>
     {/if}
-    <!-- Every agent keeps its own pane, so a hidden agent keeps its text. Only the open one shows. -->
-    {#each agents as agent (agent.id)}
-      <Terminal
-        bind:this={panes[agent.id]}
-        active={agent.id === openId}
-        cols={sizes.large.cols}
-        rows={sizes.large.rows}
-        onready={() => paneReady(agent.id)}
-        onresize={(cols, rows) => resized(agent.id, { cols, rows })}
-        onreply={(data) => live.get(agent.id)?.session?.write(data)}
-        onlink={(url) => openUrl(url).catch((error) => console.warn("open link", error))}
-      />
-    {/each}
+    <!-- Every agent keeps one terminal, in its tile, so a hidden agent keeps its text. -->
+    <Wall {agents} {projectId} openId={open?.id ?? null} onopen={openAgent} onstart={restart}>
+      {#snippet terminal(agent, shown)}
+        {@const start = startSize(shown === "large")}
+        <Terminal
+          bind:this={panes[agent.id]}
+          active={shown !== "hidden"}
+          large={shown === "large"}
+          gpu={drawsWithWebgl(shown, agent.project === projectId, here.length)}
+          cols={start.cols}
+          rows={start.rows}
+          onready={() => paneReady(agent.id)}
+          onresize={(cols, rows) => resized(agent.id, { cols, rows })}
+          onreply={(data) => live.get(agent.id)?.session?.write(data)}
+          onlink={(url) => openUrl(url).catch((error) => console.warn("open link", error))}
+        />
+      {/snippet}
+      {#snippet empty()}
+        {#if problem?.retry !== projectId}
+          <div class="empty" role="status">
+            {#if project}
+              <p>No agents are running in {project.name}.</p>
+              <button class="btn" onclick={newAgent}>New agent</button>
+            {:else}
+              <p>No projects yet. Add a project folder to start Claude Code in it.</p>
+              <button class="btn" onclick={addProject}>Add project</button>
+            {/if}
+          </div>
+        {/if}
+      {/snippet}
+    </Wall>
   </main>
   <div id="dock" hidden={!running}>
     <TalkBar bind:this={talk} {platform} onsend={sendCommand} onkey={sendKeys} onodyn={odyn} />
