@@ -11,7 +11,8 @@
   import { agentOf, glyph, statusLabel, type Agent } from "$lib/agents";
   import * as store from "$lib/projects";
   import Terminal from "$lib/terminal/Terminal.svelte";
-  import { isCloseKey, paneKey, platformOf } from "$lib/terminal/keys";
+  import { begin, step, target, touch, type Cycle } from "$lib/mru";
+  import { platformOf, routeKey, type OdynAction } from "$lib/terminal/keys";
   import * as pty from "$lib/terminal/pty";
 
   const platform = platformOf(navigator.platform);
@@ -41,6 +42,10 @@
   let editing = $state<{ kind: "project" | "agent"; id: string; anchor: HTMLElement } | null>(null);
   /** True after the owner asked to remove a project that has agents. */
   let confirming = $state(false);
+  /** The agents that were open, the last one first. ⌃Tab walks through them. */
+  let recent: string[] = [];
+  /** The walk of ⌃Tab. It lasts while ⌃ is held, and `recent` changes only when it ends. */
+  let cycle: Cycle | null = null;
   const panes: Record<string, Terminal | undefined> = $state({});
   const live = new Map<string, Live>();
   // The size of the pane that showed last. A new agent starts with it.
@@ -58,6 +63,35 @@
     if (id === projectId) return;
     projectId = id;
     openId = null;
+    cycle = null;
+  }
+
+  /** Opens an agent full screen. */
+  function openAgent(id: string) {
+    openId = id;
+    recent = touch(recent, id);
+    cycle = null;
+  }
+
+  /** One ⌃Tab or ⌃⇧Tab: a step through the open project's agents, as in the mock. */
+  function cycleAgents(by: 1 | -1) {
+    const ids = here.map((agent) => agent.id);
+    cycle = step(cycle ?? begin(ids, recent, openId), by, ids);
+    openId = target(cycle);
+  }
+
+  /** ⌃ is released: the agent that the walk stopped on is now the last one used. */
+  function endCycle() {
+    if (cycle && openId && openId === target(cycle)) recent = touch(recent, openId);
+    cycle = null;
+  }
+
+  function odyn(action: OdynAction) {
+    if (action === "new-agent") return void newAgent();
+    if (action === "close-agent") return open && close(open.id);
+    if ("cycle" in action) return cycleAgents(action.cycle);
+    const wanted = projects[action.project];
+    if (wanted) show(wanted.id);
   }
 
   /** Asks for a folder and opens it as a project. False when no project was added. */
@@ -139,7 +173,7 @@
       live.set(id, { session, ready: false, queue });
       agents.push(agentOf(session.info));
       // As in the mock: a new agent shows large only when another one is open large.
-      if (openId && inProject === projectId) openId = id;
+      if (openId && inProject === projectId) openAgent(id);
       if (early) exited(id, early, true);
     } catch (error) {
       fail(String(error), inProject);
@@ -203,6 +237,7 @@
     pty.closeSession(id);
     live.delete(id);
     agents = agents.filter((agent) => agent.id !== id);
+    recent = recent.filter((other) => other !== id);
     if (openId === id) openId = null;
   }
 
@@ -225,25 +260,32 @@
 
   // Keys pressed outside the talk bar. On the wall no agent is open, so no key goes to one.
   function onkeydown(event: KeyboardEvent) {
+    // The release of ⌃ can go to another window. The next key without ⌃ ends the walk.
+    if (!event.ctrlKey) endCycle();
     if (editing) {
       // A panel is open: Esc closes it, and no key goes to an agent.
       if (event.key === "Escape") editing = null;
       return;
     }
-    if (event.target instanceof HTMLTextAreaElement || !open) return;
-    if (isCloseKey(event)) {
-      event.preventDefault();
-      close(open.id);
-      return;
-    }
-    const pane = panes[open.id];
-    if (!pane || !running) return;
-    const action = paneKey(event, platform, pane.appCursor());
+    // The talk bar routes its own keys, and gives Odyn's shortcuts to `odyn`.
+    if (event.target instanceof HTMLTextAreaElement) return;
+    const pane = open && panes[open.id];
+    const appCursor = pane?.appCursor() ?? false;
+    const action = routeKey(event, platform, open ? { at: "pane", appCursor } : { at: "wall" });
     if (action === null) return;
+    if (typeof action === "object" && "odyn" in action) {
+      event.preventDefault();
+      return odyn(action.odyn);
+    }
+    if (!pane || !running) return;
     event.preventDefault();
     if (action === "focus-talk") talk?.focus();
     else if (action === "copy") pane.copySelection();
-    else sendKeys(action.send);
+    else if (typeof action === "object") sendKeys(action.send);
+  }
+
+  function onkeyup(event: KeyboardEvent) {
+    if (event.key === "Control") endCycle();
   }
 
   // A click must not leave the focus on a button: Enter or Space would press it again.
@@ -274,7 +316,7 @@
   });
 </script>
 
-<svelte:window {onkeydown} {onmousedown} />
+<svelte:window {onkeydown} {onkeyup} {onmousedown} onblur={endCycle} />
 
 <!-- The layout of the mock. -->
 <div class="app">
@@ -283,7 +325,7 @@
     {openId}
     onwall={() => (openId = null)}
     oncreate={newAgent}
-    onopen={(id) => (openId = id)}
+    onopen={openAgent}
     onedit={(id, entry) => edit("agent", id, entry)}
   />
   <Tabs
@@ -329,7 +371,7 @@
           {/if}
         </div>
       {/if}
-      <Wall agents={here} onopen={(id) => (openId = id)}>
+      <Wall agents={here} onopen={openAgent}>
         {#snippet empty()}
           {#if problem?.retry !== projectId}
             <div class="empty" role="status">
@@ -360,7 +402,7 @@
     {/each}
   </main>
   <div id="dock" hidden={!running}>
-    <TalkBar bind:this={talk} {platform} onsend={sendCommand} onkey={sendKeys} />
+    <TalkBar bind:this={talk} {platform} onsend={sendCommand} onkey={sendKeys} onodyn={odyn} />
   </div>
   {#if editing && editedProject}
     {@const edited = editedProject}

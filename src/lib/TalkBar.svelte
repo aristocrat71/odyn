@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { imagePasteKey, isImagePaste, talkKey, type Platform } from "$lib/terminal/keys";
+  import { imagePasteKey, isImagePaste, routeKey } from "$lib/terminal/keys";
+  import type { OdynAction, Platform } from "$lib/terminal/keys";
 
   type Props = {
     platform: Platform;
@@ -7,8 +8,10 @@
     onsend: (text: string) => void;
     /** A key that goes to the session even from here, as bytes. */
     onkey: (bytes: string) => void;
+    /** A shortcut of Odyn that also works from here, such as ⌃Tab. */
+    onodyn: (action: OdynAction) => void;
   };
-  let { platform, onsend, onkey }: Props = $props();
+  let { platform, onsend, onkey, onodyn }: Props = $props();
 
   let text = $state("");
   let input: HTMLTextAreaElement;
@@ -26,18 +29,20 @@
   });
 
   function onkeydown(event: KeyboardEvent) {
-    const selected = input.selectionStart !== input.selectionEnd;
-    const action = talkKey(event, platform, selected);
+    const hasSelection = input.selectionStart !== input.selectionEnd;
+    const action = routeKey(event, platform, { at: "talk", hasSelection });
     if (action === null) return;
     event.preventDefault();
-    if (action === "submit") {
+    if (typeof action === "object" && "odyn" in action) {
+      onodyn(action.odyn);
+    } else if (action === "submit") {
       if (!text.trim()) return;
       onsend(text);
       text = "";
     } else if (action === "clear") {
       text = "";
       input.blur();
-    } else {
+    } else if (typeof action === "object") {
       onkey(action.send);
     }
   }

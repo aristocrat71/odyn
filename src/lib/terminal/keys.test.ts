@@ -2,7 +2,6 @@
 import { expect, test } from "bun:test";
 import {
   imagePasteKey,
-  isCloseKey,
   isImagePaste,
   paneKey,
   platformOf,
@@ -124,14 +123,4 @@ test("the platform comes from the browser's platform name", () => {
   expect(platformOf("MacIntel")).toBe("mac");
   expect(platformOf("Win32")).toBe("windows");
   expect(platformOf("Linux x86_64")).toBe("linux");
-});
-
-test("only Alt+W closes the open agent", () => {
-  const w = (mods: Partial<Key> = {}) => isCloseKey({ ...key("∑", mods), code: "KeyW" });
-  expect(w({ altKey: true })).toBe(true);
-  expect(w()).toBe(false);
-  expect(w({ altKey: true, ctrlKey: true })).toBe(false);
-  expect(w({ altKey: true, metaKey: true })).toBe(false);
-  expect(w({ altKey: true, shiftKey: true })).toBe(false);
-  expect(isCloseKey({ ...key("†", { altKey: true }), code: "KeyT" })).toBe(false);
 });

@@ -99,11 +99,6 @@ export function talkKey(
   return null;
 }
 
-/** ⌥W closes the open agent, as in the mock. The key's letter changes with Alt, so this reads the code. */
-export function isCloseKey(e: Omit<Key, "key"> & { code: string }): boolean {
-  return e.code === "KeyW" && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
-}
-
 // With Alt, macOS gives a sign such as "†" for a letter. Then the key's code decides.
 function altLetter(e: CodedKey, wanted: string) {
   return /^[a-z]$/i.test(e.key) ? letter(e) === wanted : e.code === `Key${wanted.toUpperCase()}`;
