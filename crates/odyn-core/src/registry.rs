@@ -16,6 +16,8 @@ use crate::{Project, ProjectId, Projects, Refused, Session, SessionId, Timestamp
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum RunState {
     Running,
+    /// Nothing runs, and nothing has ended by itself: Odyn stopped the program or never started it.
+    Stopped,
     /// The program ended. `code` is empty when a signal ended it.
     Exited {
         code: Option<i32>,
@@ -38,7 +40,10 @@ pub struct SessionInfo {
 
 struct Entry {
     info: SessionInfo,
-    session: Arc<Session>,
+    /// Empty when no program has started since the app did, or since `stop_all`.
+    session: Option<Arc<Session>>,
+    /// Counts the starts, so the exit of an earlier program is not taken for this one's.
+    run: u32,
 }
 
 #[derive(Default)]
@@ -92,9 +97,7 @@ impl Registry {
             (project, closed)
         };
         // Stopping waits for each program, so the lock is free by now.
-        for entry in closed {
-            let _ = entry.session.stop();
-        }
+        closed.into_iter().for_each(Entry::stop);
         Ok(project)
     }
 
@@ -121,7 +124,8 @@ impl Registry {
             }
         };
         let name = name::for_session(&inner.names_in(project, None));
-        let session = Session::start(command, size, on_output, self.record_exit(id, on_exit))?;
+        let on_exit = self.record_exit(id, 0, on_exit);
+        let session = Session::start(command, size, on_output, on_exit)?;
         let info = SessionInfo {
             id,
             project,
@@ -132,12 +136,13 @@ impl Registry {
         };
         inner.entries.push(Entry {
             info: info.clone(),
-            session: Arc::new(session),
+            session: Some(Arc::new(session)),
+            run: 0,
         });
         Ok(info)
     }
 
-    /// Starts `command` in a session whose program has ended. The id stays the same.
+    /// Starts `command` in a session with no running program. The id and the name stay the same.
     pub fn restart(
         &self,
         id: SessionId,
@@ -153,8 +158,9 @@ impl Registry {
         if entry.info.state == RunState::Running {
             return Err(io::Error::other("the session is still running"));
         }
-        let session = Session::start(command, size, on_output, self.record_exit(id, on_exit))?;
-        entry.session = Arc::new(session);
+        entry.run += 1;
+        let on_exit = self.record_exit(id, entry.run, on_exit);
+        entry.session = Some(Arc::new(Session::start(command, size, on_output, on_exit)?));
         entry.info.state = RunState::Running;
         Ok(entry.info.clone())
     }
@@ -188,7 +194,7 @@ impl Registry {
     pub fn get(&self, id: SessionId) -> Option<Arc<Session>> {
         let inner = lock(&self.inner);
         let entry = inner.entries.iter().find(|entry| entry.info.id == id)?;
-        Some(Arc::clone(&entry.session))
+        entry.session.clone()
     }
 
     /// Stops the program of a session, waits for it, and removes the session.
@@ -199,20 +205,20 @@ impl Registry {
             let at = entries.iter().position(|entry| entry.info.id == id);
             at.map(|at| entries.remove(at))
         };
-        match removed {
-            Some(entry) => {
-                let _ = entry.session.stop();
-                true
-            }
-            None => false,
-        }
+        removed.map(Entry::stop).is_some()
     }
 
-    /// Closes every session. The projects stay.
-    pub fn close_all(&self) {
-        let removed = std::mem::take(&mut lock(&self.inner).entries);
-        for entry in removed {
-            let _ = entry.session.stop();
+    /// Stops every program and waits for it. The sessions stay listed, as stopped.
+    pub fn stop_all(&self) {
+        let mut stopped = Vec::new();
+        for entry in &mut lock(&self.inner).entries {
+            entry.run += 1;
+            entry.info.state = RunState::Stopped;
+            stopped.extend(entry.session.take());
+        }
+        // Stopping waits for each program, so the lock is free by now.
+        for session in stopped {
+            let _ = session.stop();
         }
     }
 
@@ -220,6 +226,7 @@ impl Registry {
     fn record_exit(
         &self,
         id: SessionId,
+        run: u32,
         on_exit: impl FnOnce(Exit) + Send + 'static,
     ) -> impl FnOnce(Exit) + Send + 'static {
         // A weak link: the session's thread must not keep a dropped registry alive.
@@ -227,11 +234,20 @@ impl Registry {
         move |exit| {
             if let Some(inner) = inner.upgrade() {
                 let entries = &mut lock(&inner).entries;
-                if let Some(entry) = entries.iter_mut().find(|entry| entry.info.id == id) {
+                let entry = entries.iter_mut().find(|entry| entry.info.id == id);
+                if let Some(entry) = entry.filter(|entry| entry.run == run) {
                     entry.info.state = RunState::Exited { code: exit.code };
                 }
             }
             on_exit(exit);
+        }
+    }
+}
+
+impl Entry {
+    fn stop(self) {
+        if let Some(session) = self.session {
+            let _ = session.stop();
         }
     }
 }
@@ -264,7 +280,7 @@ mod tests {
         assert_eq!(registry.projects(), [odyn.clone(), renamed.clone()]);
         assert_eq!(registry.project(tablo.id), Some(renamed));
         assert!(registry.rename_project(odyn.id, "tablo APP").is_err());
-        registry.close_all();
+        registry.stop_all();
         assert_eq!(registry.projects().len(), 2);
     }
 
@@ -290,5 +306,7 @@ mod tests {
         assert_eq!(json, want);
         let running = serde_json::to_value(RunState::Running).unwrap();
         assert_eq!(running, serde_json::json!({ "type": "running" }));
+        let stopped = serde_json::to_value(RunState::Stopped).unwrap();
+        assert_eq!(stopped, serde_json::json!({ "type": "stopped" }));
     }
 }

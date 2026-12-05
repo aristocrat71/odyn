@@ -6,7 +6,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use odyn_core::{CommandBuilder, Exit, NameError, ProjectId, Refused, Registry, RunState};
-use odyn_core::{SessionId, Size, Timestamp};
+use odyn_core::{SessionId, SessionInfo, Size, Timestamp};
 
 const SIZE: Size = Size { rows: 24, cols: 80 };
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -208,14 +208,33 @@ fn an_ended_session_restarts_with_the_same_id_and_a_running_one_does_not() {
 }
 
 #[test]
-fn closing_all_sessions_stops_every_program() {
+fn stopping_all_sessions_stops_every_program_and_keeps_the_list() {
     let registry = Registry::default();
     let sessions = [create(&registry, WAITS), create(&registry, WAITS)];
     let pids = sessions.each_ref().map(|running| running.pid(&registry));
+    let before = registry.list();
 
-    registry.close_all();
-    assert!(registry.list().is_empty());
+    registry.stop_all();
     pids.into_iter().for_each(wait_until_gone);
+    let after = registry.list();
+    assert!(after.iter().all(|info| info.state == RunState::Stopped));
+    let same = |(a, b): (&SessionInfo, &SessionInfo)| a.id == b.id && a.name == b.name;
+    assert!(before.len() == after.len() && before.iter().zip(&after).all(same));
+    assert!(registry.get(sessions[0].id).is_none());
+}
+
+#[test]
+fn a_stopped_session_starts_again_and_the_old_exit_does_not_end_it() {
+    let registry = Registry::default();
+    let first = create(&registry, WAITS);
+    // The stopped program's exit is reported after the lock is free: start again at once.
+    registry.stop_all();
+    let again = registry.restart(first.id, shell(WAITS), SIZE, |_| {}, |_| {});
+    assert_eq!(again.unwrap().state, RunState::Running);
+
+    first.exit.recv_timeout(TIMEOUT).unwrap();
+    assert_eq!(registry.info(first.id).unwrap().state, RunState::Running);
+    assert_eq!(name(&registry, first.id), "ash");
 }
 
 #[test]

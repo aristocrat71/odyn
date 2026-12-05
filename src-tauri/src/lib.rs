@@ -27,10 +27,10 @@ pub fn run() {
             pty::pty_resize,
             pty::pty_stop
         ])
-        // Odyn has one window, so a closed window ends every session.
+        // Odyn has one window, so a closed window stops every program.
         .on_window_event(|window, event| {
             if let WindowEvent::Destroyed = event {
-                window.state::<Registry>().close_all();
+                window.state::<Registry>().stop_all();
             }
         })
         .build(tauri::generate_context!())
@@ -38,7 +38,7 @@ pub fn run() {
         // Tauri exits the process without dropping its state, so stop here too.
         .run(|app, event| {
             if let RunEvent::Exit = event {
-                app.state::<Registry>().close_all();
+                app.state::<Registry>().stop_all();
             }
         });
 }
