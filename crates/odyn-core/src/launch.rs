@@ -1,7 +1,16 @@
 //! Builds the commands that Odyn starts in a pane, with the environment that a
 //! terminal gives to its programs.
 
-use crate::pty::CommandBuilder;
+use std::io;
+use std::path::Path;
+
+use serde::Serialize;
+
+use crate::pty::{CommandBuilder, Exit};
+
+/// The exit codes of a shell that could not find, or could not run, a program.
+const NOT_FOUND: i32 = 127;
+const NOT_RUNNABLE: i32 = 126;
 
 /// Variables that describe the terminal Odyn itself was started from, by prefix.
 const FOREIGN_PREFIXES: &[&str] = &[
@@ -62,6 +71,61 @@ pub fn terminal_env(command: &mut CommandBuilder) {
     }
 }
 
+/// The owner's login shell: `$SHELL`, else the entry in the password database.
+pub fn login_shell() -> String {
+    let shell = CommandBuilder::new_default_prog().get_shell();
+    let named = std::env::var_os("SHELL").is_some_and(|shell| !shell.is_empty());
+    // portable-pty answers /bin/sh when it finds no shell. macOS logs in with zsh.
+    if cfg!(target_os = "macos") && !named && shell == "/bin/sh" {
+        return "/bin/zsh".into();
+    }
+    shell
+}
+
+/// Runs `program` in `folder` through the login shell. The shell reads the owner's
+/// start files first, so the program gets the same `PATH` as in a terminal.
+pub fn in_login_shell(program: &str, folder: &Path) -> io::Result<CommandBuilder> {
+    // portable-pty starts in the home folder, without an error, if the folder is missing.
+    if !folder.is_dir() {
+        let message = format!("The folder {} does not exist.", folder.display());
+        return Err(io::Error::new(io::ErrorKind::NotFound, message));
+    }
+    let mut command = CommandBuilder::new(login_shell());
+    if cfg!(windows) {
+        command.args(["/c", program]);
+    } else {
+        // A terminal's shell is a login shell (-l) and interactive (-i). Both read start files.
+        let run =
+            format!("command -v {program} >/dev/null 2>&1 || exit {NOT_FOUND}; exec {program}");
+        command.args(["-l", "-i", "-c", &run]);
+    }
+    command.cwd(folder);
+    terminal_env(&mut command);
+    Ok(command)
+}
+
+/// Claude Code, started in `folder`.
+pub fn claude(folder: &Path) -> io::Result<CommandBuilder> {
+    in_login_shell("claude", folder)
+}
+
+/// Why the shell could not start the program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum StartFailure {
+    NotFound,
+    NotRunnable,
+}
+
+/// Reads the exit of a command from `in_login_shell`: did the program start at all?
+pub fn start_failure(exit: Exit) -> Option<StartFailure> {
+    match exit.code {
+        Some(NOT_FOUND) => Some(StartFailure::NotFound),
+        Some(NOT_RUNNABLE) => Some(StartFailure::NotRunnable),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -95,6 +159,16 @@ mod tests {
         assert_eq!(command.get_env("ODYN_TEST_KEEP").unwrap(), "1");
         assert_eq!(command.get_env("TERM_PROGRAM").unwrap(), "odyn");
         assert_eq!(command.get_env("TERM").unwrap(), "xterm-256color");
+    }
+
+    #[test]
+    fn reads_a_failed_start_from_the_exit_code() {
+        let failure = |code| start_failure(Exit { code });
+        assert_eq!(failure(Some(127)), Some(StartFailure::NotFound));
+        assert_eq!(failure(Some(126)), Some(StartFailure::NotRunnable));
+        assert_eq!(failure(Some(0)), None);
+        assert_eq!(failure(Some(1)), None);
+        assert_eq!(failure(None), None);
     }
 
     #[test]
