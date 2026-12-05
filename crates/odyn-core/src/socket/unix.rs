@@ -1,8 +1,8 @@
-//! The Unix domain socket: a file that only the owner can use.
+//! The Unix domain socket: a file that only the owner can use, in a folder of the owner.
 
-use std::fs::{self, Permissions};
+use std::fs::{self, DirBuilder, File, OpenOptions, Permissions, TryLockError};
 use std::io::{self, Read};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{DirBuilderExt, FileTypeExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -20,14 +20,20 @@ pub struct Listener {
     path: PathBuf,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+    /// Held while this listener lives, so a second Odyn does not take the socket.
+    _lock: File,
 }
 
 impl Listener {
-    /// Listens at `path` and gives each message to `handler`.
+    /// Listens at `path` and gives each message to `handler`. When another Odyn
+    /// listens there, the error kind is `AddrInUse` and nothing is touched.
     pub fn bind(
         path: &Path,
         handler: impl Fn(&[u8]) -> Result<(), String> + Send + Sync + 'static,
     ) -> io::Result<Self> {
+        private_folder(path)?;
+        let lock = lock_beside(path)?;
+        remove_stale(path)?;
         let listener = UnixListener::bind(path)?;
         fs::set_permissions(path, Permissions::from_mode(0o600))?;
         let stop = Arc::new(AtomicBool::new(false));
@@ -37,6 +43,7 @@ impl Listener {
             path: path.to_path_buf(),
             stop,
             thread: Some(thread),
+            _lock: lock,
         })
     }
 }
@@ -94,6 +101,49 @@ impl io::Write for Patient {
     fn flush(&mut self) -> io::Result<()> {
         self.stream.flush()
     }
+}
+
+/// Makes the folder of the socket for the owner only. A folder that is already
+/// there is not changed: it is refused when other users can enter it.
+fn private_folder(path: &Path) -> io::Result<()> {
+    let folder = path.parent().filter(|folder| *folder != Path::new(""));
+    let folder = folder.ok_or_else(|| io::Error::other("the socket path has no folder"))?;
+    let mut builder = DirBuilder::new();
+    builder.recursive(true).mode(0o700).create(folder)?;
+    if fs::metadata(folder)?.permissions().mode() & 0o077 != 0 {
+        let message = format!("other users can open the folder {}", folder.display());
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, message));
+    }
+    Ok(())
+}
+
+/// Takes the lock file `<path>.lock`. The system frees it when the process ends.
+fn lock_beside(path: &Path) -> io::Result<File> {
+    let mut name = path.as_os_str().to_os_string();
+    name.push(".lock");
+    let mut options = OpenOptions::new();
+    let file = options.write(true).create(true).mode(0o600).open(name)?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(TryLockError::WouldBlock) => Err(io::ErrorKind::AddrInUse.into()),
+        Err(TryLockError::Error(error)) => Err(error),
+    }
+}
+
+/// Removes the socket file of an Odyn that ended without removing it. The caller holds the lock.
+fn remove_stale(path: &Path) -> io::Result<()> {
+    let meta = match fs::symlink_metadata(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        other => other?,
+    };
+    if !meta.file_type().is_socket() {
+        let message = format!("{} is not a socket, so it stays", path.display());
+        return Err(io::Error::new(io::ErrorKind::AlreadyExists, message));
+    }
+    if UnixStream::connect(path).is_ok() {
+        return Err(io::ErrorKind::AddrInUse.into());
+    }
+    fs::remove_file(path)
 }
 
 /// Sends one message to the listener at `path` and waits for its answer. Each of
