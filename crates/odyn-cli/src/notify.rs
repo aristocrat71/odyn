@@ -29,12 +29,17 @@ pub fn run() {
     let _ = wait.recv_timeout(DEADLINE);
 }
 
+/// Where the app listens: the address that Odyn gave, else the one of this user.
+pub fn address() -> Option<PathBuf> {
+    let named = env::var_os(ADDRESS_ENV).filter(|address| !address.is_empty());
+    named.map(PathBuf::from).or_else(socket::default_address)
+}
+
 /// Gives `None` when there is nothing to send, or nobody to send it to.
 fn report() -> Option<()> {
     let session = env::var(SESSION_ENV).ok()?.parse().ok()?;
     let project = env::var(PROJECT_ENV).ok().and_then(|id| id.parse().ok());
-    let named = env::var_os(ADDRESS_ENV).filter(|address| !address.is_empty());
-    let address = named.map(PathBuf::from).or_else(socket::default_address)?;
+    let address = address()?;
     // Reads one JSON value and does not wait for the end of the input.
     let mut input = serde_json::Deserializer::from_reader(BufReader::new(io::stdin().lock()));
     let hook = Hook::deserialize(&mut input).ok()?;

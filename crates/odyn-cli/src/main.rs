@@ -2,12 +2,14 @@
 
 mod hook;
 mod notify;
+mod statusline;
 
 fn main() {
     match std::env::args().nth(1).as_deref() {
         Some("notify") => notify::run(),
+        Some("statusline") => statusline::run(),
         _ => {
-            eprintln!("usage: odyn-cli notify");
+            eprintln!("usage: odyn-cli notify | statusline");
             std::process::exit(2);
         }
     }
