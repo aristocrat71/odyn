@@ -1,7 +1,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver};
 
-use odyn_core::{Project, Saved, SavedSession, SessionId, Store, StoreError, store};
+use odyn_core::{Project, Registry, Saved, SavedSession, SessionId, Store, StoreError};
+use odyn_core::{StoreProblem, store};
 
 /// A folder of its own for one test. It is removed at the end of the test.
 struct Folder(PathBuf);
@@ -180,4 +182,77 @@ fn a_file_set_aside_keeps_its_bytes_under_a_new_name() {
         assert_ne!(other, aside);
     }
     assert_eq!(fs::read_to_string(Path::new(&aside)).unwrap(), "not json");
+}
+
+fn problems(registry: &Registry) -> Receiver<Option<StoreProblem>> {
+    let (tx, seen) = mpsc::channel();
+    registry.watch_store(move |problem| {
+        let _ = tx.send(problem.cloned());
+    });
+    seen
+}
+
+#[test]
+fn a_registry_never_writes_over_a_file_it_cannot_read() {
+    let folder = Folder::new();
+    let path = folder.store().path().to_path_buf();
+    fs::write(&path, "{ \"version\": 1, \"projects\": [").unwrap();
+    let registry = Registry::open(folder.store());
+    let seen = problems(&registry);
+
+    let problem = registry.store_problem().unwrap();
+    assert!(problem.unreadable);
+    assert!(problem.sentence.contains(path.to_str().unwrap()));
+    assert!(registry.projects().is_empty());
+    let added = registry.add_project(Path::new("/code/odyn"));
+    registry.rename_project(added.id, "Odyn").unwrap();
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "{ \"version\": 1, \"projects\": ["
+    );
+    assert_eq!(folder.files(), ["store.json"]);
+    assert!(seen.try_recv().is_err());
+
+    let aside = registry.set_store_aside().unwrap();
+    assert_eq!(
+        fs::read_to_string(&aside).unwrap(),
+        "{ \"version\": 1, \"projects\": ["
+    );
+    assert_eq!(seen.try_recv().unwrap(), None);
+    assert!(registry.store_problem().is_none());
+    // What the owner did in the meantime is in the new file.
+    assert_eq!(
+        Registry::open(folder.store()).projects(),
+        registry.projects()
+    );
+    assert!(registry.set_store_aside().is_err());
+    assert_eq!(folder.files().len(), 2);
+}
+
+#[test]
+fn a_save_that_fails_is_reported_and_the_next_one_is_tried_again() {
+    let folder = Folder::new();
+    let registry = Registry::open(folder.store());
+    let seen = problems(&registry);
+    registry.add_project(Path::new("/code/odyn"));
+    assert!(seen.try_recv().is_err());
+
+    let saved = fs::read(folder.store().path()).unwrap();
+    fs::remove_file(folder.store().path()).unwrap();
+    fs::create_dir_all(folder.store().path().join("inner")).unwrap();
+    registry.add_project(Path::new("/code/tablo"));
+    let problem = seen.try_recv().unwrap().unwrap();
+    assert!(!problem.unreadable && problem.sentence.contains("could not save"));
+    assert_eq!(registry.store_problem(), Some(problem));
+    assert_eq!(registry.projects().len(), 2);
+    assert!(registry.set_store_aside().is_err());
+
+    fs::remove_dir_all(folder.store().path()).unwrap();
+    registry.add_project(Path::new("/code/third"));
+    assert_eq!(seen.try_recv().unwrap(), None);
+    assert_eq!(
+        Registry::open(folder.store()).projects(),
+        registry.projects()
+    );
+    assert_ne!(fs::read(folder.store().path()).unwrap(), saved);
 }
