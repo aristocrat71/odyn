@@ -14,6 +14,7 @@ pub mod registry;
 pub mod session;
 pub mod socket;
 pub mod status;
+pub mod statusline;
 pub mod store;
 pub mod timestamp;
 
