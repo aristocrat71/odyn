@@ -26,6 +26,15 @@ test("a running session becomes a running agent", () => {
   expect(glyph(agent)).toBe("idle");
 });
 
+test("a saved session that has not started is a stopped agent", () => {
+  const agent = agentOf({ ...info, state: { type: "stopped" } });
+  expect(agent.status).toBe("stopped");
+  expect(agent.exitCode).toBeNull();
+  expect(statusLabel(agent)).toBe("stopped");
+  expect(oneLine(agent)).toBe("Stopped. Open it to start again.");
+  expect(glyph(agent)).toBe("stopped");
+});
+
 test("an ended session becomes a stopped agent with its exit code", () => {
   const failed = agentOf({ ...info, state: { type: "exited", code: 2 } });
   expect(statusLabel(failed)).toBe("stopped, exit code 2");

@@ -23,7 +23,7 @@
   };
 
   /** The page's side of an agent. Output waits in `queue` until the pane can take it. */
-  type Live = { session: pty.Session; ready: boolean; queue: Uint8Array[] };
+  type Live = { session?: pty.Session; ready: boolean; queue: Uint8Array[] };
 
   let talk: TalkBar | undefined;
   let projects = $state<store.Project[]>([]);
@@ -120,7 +120,7 @@
     let id = "";
     let early: pty.Ended | undefined;
     const onOutput = (bytes: Uint8Array) => (id ? write(id, bytes) : queue.push(bytes));
-    const onExit = (ended: pty.Ended) => (id ? exited(id, ended) : (early = ended));
+    const onExit = (ended: pty.Ended) => (id ? exited(id, ended, true) : (early = ended));
     try {
       const session = await pty.startClaude(inProject, paneSize, onOutput, onExit);
       id = session.info.id;
@@ -128,15 +128,15 @@
       agents.push(agentOf(session.info));
       // As in the mock: a new agent shows large only when another one is open large.
       if (openId && inProject === projectId) openId = id;
-      if (early) exited(id, early);
+      if (early) exited(id, early, true);
     } catch (error) {
       fail(String(error), inProject);
     }
   }
 
-  /** Shows why a start failed. The sentence is on the wall of the agent's project. */
-  function fail(sentence: string, inProject: string) {
-    problem = { sentence, retry: inProject };
+  /** Shows why a start failed, on the wall of the agent's project. `again` offers a new agent. */
+  function fail(sentence: string, inProject: string, again = true) {
+    problem = { sentence, retry: again ? inProject : undefined };
     if (inProject === projectId) openId = null;
   }
 
@@ -154,15 +154,15 @@
     agent.ready = true;
   }
 
-  function exited(id: string, ended: pty.Ended) {
+  function exited(id: string, ended: pty.Ended, fresh = false) {
     const agent = agents.find((agent) => agent.id === id);
     if (!agent) return;
     agent.status = "stopped";
     agent.exitCode = ended.code;
     if (!ended.failure) return;
-    // Claude Code never ran, so the agent has nothing to keep.
-    close(id);
-    fail(FAILURES[ended.failure], agent.project);
+    // A new agent whose Claude Code never ran has nothing to keep. A saved agent stays.
+    if (fresh) close(id);
+    fail(FAILURES[ended.failure], agent.project, fresh);
   }
 
   async function restart(agent: Agent) {
@@ -182,7 +182,7 @@
       resized(id, pane.size());
     } catch (error) {
       agent.status = "stopped";
-      fail(String(error), agent.project);
+      fail(String(error), agent.project, false);
     }
   }
 
@@ -196,18 +196,18 @@
 
   function resized(id: string, size: { cols: number; rows: number }) {
     Object.assign(paneSize, size);
-    live.get(id)?.session.resize(size.cols, size.rows);
+    live.get(id)?.session?.resize(size.cols, size.rows);
   }
 
   function sendKeys(bytes: string) {
     if (!open || !running) return;
-    live.get(open.id)?.session.write(bytes);
+    live.get(open.id)?.session?.write(bytes);
     panes[open.id]?.scrollToBottom();
   }
 
   function sendCommand(text: string) {
     if (!open || !running) return;
-    live.get(open.id)?.session.send(text);
+    live.get(open.id)?.session?.send(text);
     panes[open.id]?.scrollToBottom();
   }
 
@@ -240,9 +240,12 @@
   }
 
   onMount(() => {
-    // After a reload of the page, the core can hold sessions that no pane shows. Close them.
-    void pty.listSessions().then((left) => left.forEach((info) => pty.closeSession(info.id)));
-    // The core holds the projects for as long as the app runs.
+    // The saved agents show as stopped: none starts by itself. After a reload of the
+    // page, no pane has the output of a program that still runs, so those stop too.
+    void pty.stopAll().then((saved) => {
+      for (const info of saved) live.set(info.id, { ready: false, queue: [] });
+      agents = saved.map(agentOf);
+    });
     void store.listProjects().then((known) => {
       projects = known;
       projectId ??= known[0]?.id ?? null;
@@ -250,7 +253,7 @@
     // Files dropped anywhere on the window are typed into the open agent as paths.
     const listening = getCurrentWebview().onDragDropEvent(({ payload }) => {
       if (payload.type !== "drop" || !open || !running) return;
-      live.get(open.id)?.session.drop(payload.paths);
+      live.get(open.id)?.session?.drop(payload.paths);
       panes[open.id]?.scrollToBottom();
     });
     return () => void listening.then((unlisten) => unlisten());
@@ -329,7 +332,7 @@
         rows={paneSize.rows}
         onready={() => paneReady(agent.id)}
         onresize={(cols, rows) => resized(agent.id, { cols, rows })}
-        onreply={(data) => live.get(agent.id)?.session.write(data)}
+        onreply={(data) => live.get(agent.id)?.session?.write(data)}
         onlink={(url) => openUrl(url).catch((error) => console.warn("open link", error))}
       />
     {/each}

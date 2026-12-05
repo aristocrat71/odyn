@@ -9,7 +9,8 @@ export type SessionInfo = {
   name: string;
   folder: string;
   created_at: string;
-  state: { type: "running" } | { type: "exited"; code: number | null };
+  /** `stopped`: no program runs, and none has ended by itself. A saved session starts so. */
+  state: { type: "running" } | { type: "stopped" } | { type: "exited"; code: number | null };
 };
 
 export type Session = {
@@ -60,7 +61,7 @@ export function startClaude(project: string, size: Size, onOutput: OnOutput, onE
   return start("pty_start", { project, ...size }, onOutput, onExit);
 }
 
-/** Starts Claude Code again in a session that has ended, in the same folder. */
+/** Starts Claude Code in a session with no running program, in the same folder. */
 export function restartClaude(id: string, size: Size, onOutput: OnOutput, onExit: OnExit) {
   return start("pty_restart", { id, ...size }, onOutput, onExit);
 }
@@ -73,6 +74,11 @@ export function renameSession(id: string, name: string): Promise<SessionInfo> {
 /** Every session the core holds, oldest first. */
 export function listSessions(): Promise<SessionInfo[]> {
   return invoke<SessionInfo[]>("pty_list");
+}
+
+/** Stops every program. Gives every session, also the saved ones, all stopped. */
+export function stopAll(): Promise<SessionInfo[]> {
+  return invoke<SessionInfo[]>("pty_stop_all");
 }
 
 /** Stops the session's program and removes the session. The others stay. */

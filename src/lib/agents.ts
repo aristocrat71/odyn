@@ -16,13 +16,14 @@ export type Agent = {
 
 export function agentOf(info: SessionInfo): Agent {
   const exited = info.state.type === "exited" ? info.state : null;
+  const running = info.state.type === "running";
   return {
     id: info.id,
     project: info.project,
     name: info.name,
     folder: info.folder,
     createdAt: info.created_at,
-    status: exited ? "stopped" : "running",
+    status: running ? "running" : "stopped",
     exitCode: exited ? exited.code : null,
   };
 }
