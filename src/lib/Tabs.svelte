@@ -11,6 +11,11 @@
     /** True while the help panel shows. */
     help: boolean;
     onhelp: () => void;
+    /** How many agents wait on the owner, in all projects. */
+    waiting: number;
+    /** True while the list of waiting agents shows. */
+    listed: boolean;
+    onlist: () => void;
     /** The project whose agents show. */
     openId: string | null;
     onopen: (id: string) => void;
@@ -18,7 +23,7 @@
     /** The owner asks to rename or remove a project: a double click or a right click. */
     onedit: (id: string, tab: HTMLElement) => void;
   };
-  let { projects, agents, platform, help, openId, onopen, onadd, onhelp, onedit }: Props =
+  let { projects, agents, platform, help, openId, onopen, onadd, onhelp, onedit, ...list }: Props =
     $props();
 
   /** The tab whose hover text shows, and where the text goes. */
@@ -87,6 +92,19 @@
   {/each}
   <button class="ib" aria-label="Add project" title="Add project" onclick={onadd}>+</button>
   <div class="tools">
+    <!-- Not in the mock: it shows only while an agent waits, and opens the list of them. -->
+    {#if list.waiting}
+      <button
+        class="wb"
+        aria-label="{list.waiting} waiting on you, in all projects"
+        title="Waiting on you"
+        aria-controls="waiting"
+        aria-expanded={list.listed}
+        onclick={list.onlist}
+      >
+        <span class="st waiting" aria-hidden="true"></span>{list.waiting}
+      </button>
+    {/if}
     <button
       class="ib"
       aria-label="Keyboard shortcuts"
@@ -200,7 +218,18 @@
     margin-left: auto;
     padding: 0 0 6px 16px;
   }
-  .ib:hover {
+  .wb {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 30px;
+    padding: 0 9px;
+    border-radius: 6px;
+    color: var(--wait);
+    font-weight: 700;
+  }
+  .ib:hover,
+  .wb:hover {
     background: var(--bg);
   }
   @media (max-width: 760px) {

@@ -8,6 +8,7 @@
   import Rail from "$lib/Rail.svelte";
   import Tabs from "$lib/Tabs.svelte";
   import TalkBar from "$lib/TalkBar.svelte";
+  import WaitingPanel from "$lib/WaitingPanel.svelte";
   import Wall from "$lib/Wall.svelte";
   import { agentOf, glyph, statusLabel, type Agent } from "$lib/agents";
   import { nextWaiting, waitingList } from "$lib/attention";
@@ -42,8 +43,8 @@
   let unsaved = $state<store.StoreProblem | null>(null);
   /** The project or agent whose name panel shows, and the element the panel hangs under. */
   let editing = $state<{ kind: "project" | "agent"; id: string; anchor: HTMLElement } | null>(null);
-  /** True while the help panel with the shortcuts shows. */
-  let help = $state(false);
+  /** The panel that shows under the tab bar: the shortcuts, or the agents that wait. */
+  let panel = $state<"help" | "waiting" | null>(null);
   /** True after the owner asked to remove a project that has agents. */
   let confirming = $state(false);
   /** The agents that were open, the last one first. ⌃Tab walks through them. */
@@ -61,6 +62,11 @@
   const running = $derived(open?.status === "running");
   /** The agents of every project that wait on the owner, newest first. */
   const waiting = $derived(waitingList(agents));
+  const listed = $derived(panel === "waiting" && waiting.length > 0);
+  // The list closes with its last entry, so a later wait does not open it again.
+  $effect(() => {
+    if (panel === "waiting" && !waiting.length) panel = null;
+  });
   const editedProject = $derived(projects.find((project) => project.id === editing?.id));
   const editedAgent = $derived(agents.find((agent) => agent.id === editing?.id));
 
@@ -308,10 +314,10 @@
     else if (typeof action === "object") sendKeys(action.send);
   }
 
-  // Esc closes the help panel first. It does not go on to the talk bar or to the agent.
+  // Esc closes the help panel or the waiting list first. It does not go on to the talk bar or to the agent.
   function onkeydowncapture(event: KeyboardEvent) {
-    if (!help || event.key !== "Escape") return;
-    help = false;
+    if (!(panel === "help" || listed) || event.key !== "Escape") return;
+    panel = null;
     event.preventDefault();
     event.stopPropagation();
   }
@@ -375,9 +381,12 @@
     {projects}
     {agents}
     {platform}
-    {help}
+    help={panel === "help"}
     openId={projectId}
-    onhelp={() => (help = !help)}
+    onhelp={() => (panel = panel === "help" ? null : "help")}
+    waiting={waiting.length}
+    {listed}
+    onlist={() => (panel = listed ? null : "waiting")}
     onopen={show}
     onadd={addProject}
     onedit={(id, tab) => edit("project", id, tab)}
@@ -451,7 +460,17 @@
   <div id="dock" hidden={!running}>
     <TalkBar bind:this={talk} {platform} onsend={sendCommand} onkey={sendKeys} onodyn={odyn} />
   </div>
-  {#if help}<HelpPanel {platform} onclose={() => (help = false)} />{/if}
+  {#if panel === "help"}<HelpPanel {platform} onclose={() => (panel = null)} />{/if}
+  {#if listed}
+    <WaitingPanel
+      {waiting}
+      {projects}
+      {openId}
+      keys={platform === "mac" ? "⌘J" : "Ctrl+J"}
+      onopen={(id) => (jump(id), (panel = null))}
+      onclose={() => (panel = null)}
+    />
+  {/if}
   {#if editing && editedProject}
     {@const edited = editedProject}
     {@const count = agents.filter((agent) => agent.project === edited.id).length}
