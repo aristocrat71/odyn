@@ -29,6 +29,15 @@ struct Known<'a> {
     details: Option<&'a Details>,
 }
 
+/// The event that tells the page that a session can be resumed: its conversation is known.
+const RESUMABLE: &str = "session-resumable";
+
+#[derive(Clone, Serialize)]
+struct Resumable {
+    id: SessionId,
+    resumable: bool,
+}
+
 /// Listens for the status events of the hooks, for as long as the app runs. Without
 /// a listener the panes still work, and only their status is missing.
 pub fn listen(app: &App) {
@@ -42,6 +51,11 @@ pub fn listen(app: &App) {
     app.state::<Registry>().watch_details(move |id, details| {
         let _ = handle.emit(DETAILS, Known { id, details });
     });
+    let handle = app.handle().clone();
+    app.state::<Registry>()
+        .watch_resumable(move |id, resumable| {
+            let _ = handle.emit(RESUMABLE, Resumable { id, resumable });
+        });
     let Some(address) = socket::default_address() else {
         return;
     };

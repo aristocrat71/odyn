@@ -29,6 +29,7 @@ pub fn run() {
             project::project_remove,
             pty::pty_start,
             pty::pty_restart,
+            pty::pty_resume,
             pty::pty_list,
             pty::pty_rename,
             pty::pty_write,

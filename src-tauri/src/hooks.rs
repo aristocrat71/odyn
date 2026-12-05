@@ -43,8 +43,19 @@ pub fn install(app: &App) -> Launcher {
 impl Launcher {
     /// Claude Code in `folder`, with the hooks if they are still there.
     pub fn claude(&self, folder: &Path) -> io::Result<CommandBuilder> {
-        let settings = self.hooks.as_ref().and_then(Hooks::settings_file);
-        let mut command = launch::claude(folder, settings)?;
+        self.linked(launch::claude(folder, self.settings())?)
+    }
+
+    /// Claude Code in `folder`, with the conversation `id` continued.
+    pub fn resume(&self, folder: &Path, id: &str) -> io::Result<CommandBuilder> {
+        self.linked(launch::resume(folder, id, self.settings())?)
+    }
+
+    fn settings(&self) -> Option<&Path> {
+        self.hooks.as_ref().and_then(Hooks::settings_file)
+    }
+
+    fn linked(&self, mut command: CommandBuilder) -> io::Result<CommandBuilder> {
         if let Some(socket) = &self.socket {
             command.env(ADDRESS_ENV, socket);
         }

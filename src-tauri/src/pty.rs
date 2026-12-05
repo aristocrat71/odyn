@@ -5,8 +5,8 @@ use odyn_core::launch::{self, StartFailure};
 use odyn_core::{Exit, ProjectId, Refused, Registry, Session, SessionId, SessionInfo, Size};
 use serde::Serialize;
 use std::io;
-use tauri::State;
 use tauri::ipc::{Channel, InvokeResponseBody};
+use tauri::{AppHandle, Manager, State};
 
 /// How a session ended. `code` is null when a signal ended the program, and
 /// `failure` is set when the shell could not start Claude Code at all.
@@ -14,6 +14,8 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 pub struct Ended {
     code: Option<i32>,
     failure: Option<StartFailure>,
+    /// Claude Code was asked to continue a conversation, and refused it.
+    resume_failed: bool,
 }
 
 fn send_output(channel: Channel<InvokeResponseBody>) -> impl FnMut(Vec<u8>) + Send + 'static {
@@ -24,9 +26,30 @@ fn send_output(channel: Channel<InvokeResponseBody>) -> impl FnMut(Vec<u8>) + Se
 
 fn send_exit(channel: Channel<Ended>) -> impl FnOnce(Exit) + Send + 'static {
     move |exit| {
-        let failure = launch::start_failure(exit);
-        let code = exit.code;
-        let _ = channel.send(Ended { code, failure });
+        let _ = channel.send(ended(exit, false));
+    }
+}
+
+fn ended(exit: Exit, resume_failed: bool) -> Ended {
+    let failure = launch::start_failure(exit);
+    let code = exit.code;
+    Ended {
+        code,
+        failure,
+        resume_failed,
+    }
+}
+
+/// The exit of a program that was started to continue a conversation of session `id`.
+fn send_resume_exit(
+    channel: Channel<Ended>,
+    app: AppHandle,
+    id: SessionId,
+) -> impl FnOnce(Exit) + Send + 'static {
+    move |exit| {
+        let reported = app.state::<Registry>().reported(id);
+        let heard = reported.is_some_and(|reported| reported.last_event.is_some());
+        let _ = channel.send(ended(exit, launch::resume_failed(exit, heard)));
     }
 }
 
@@ -84,6 +107,34 @@ pub fn pty_restart(
         .claude(&info.folder)
         .map_err(|error| error.to_string())?;
     let (output, exit) = (send_output(on_output), send_exit(on_exit));
+    registry
+        .restart(id, command, Size { rows, cols }, output, exit)
+        .map_err(shell_error)
+}
+
+/// Starts Claude Code in a session with no running program, with the saved conversation
+/// of the session continued. An error is a sentence for the owner.
+#[tauri::command]
+pub fn pty_resume(
+    app: AppHandle,
+    launcher: State<Launcher>,
+    id: SessionId,
+    cols: u16,
+    rows: u16,
+    on_output: Channel<InvokeResponseBody>,
+    on_exit: Channel<Ended>,
+) -> Result<SessionInfo, String> {
+    let registry = app.state::<Registry>();
+    let info = registry.info(id).ok_or("no such session")?;
+    let conversation = registry
+        .reported(id)
+        .and_then(|known| known.agent_session_id);
+    let conversation = conversation.ok_or("Odyn has no saved conversation for this agent.")?;
+    let command = launcher
+        .resume(&info.folder, &conversation)
+        .map_err(|error| error.to_string())?;
+    let exit = send_resume_exit(on_exit, app.clone(), id);
+    let output = send_output(on_output);
     registry
         .restart(id, command, Size { rows, cols }, output, exit)
         .map_err(shell_error)
