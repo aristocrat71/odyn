@@ -1,7 +1,7 @@
 // The frontend side of the commands in src-tauri/src/pty.rs.
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { Report } from "$lib/agents";
+import type { Details, Report } from "$lib/agents";
 
 /** What the core knows about a session. `created_at` is UTC, as RFC 3339 text. */
 export type SessionInfo = {
@@ -94,4 +94,12 @@ export type StatusChange = { id: string; status: Report | null };
 /** Calls `on` with each change of a session's status. Gives the unlisten. */
 export function onStatus(on: (change: StatusChange) => void) {
   return listen<StatusChange>("session-status", (event) => on(event.payload));
+}
+
+/** The details of a session. `details` is null when its program started again. */
+export type DetailsChange = { id: string; details: Details | null };
+
+/** Calls `on` with each change of a session's folder, model or context use. Gives the unlisten. */
+export function onDetails(on: (change: DetailsChange) => void) {
+  return listen<DetailsChange>("session-details", (event) => on(event.payload));
 }

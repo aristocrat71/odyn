@@ -1,12 +1,13 @@
 <script lang="ts">
-  import type { Agent } from "$lib/agents";
-  import { localTime } from "$lib/time";
+  import { meta, type Agent } from "$lib/agents";
 
   let { agent }: { agent: Agent } = $props();
+  let shown = $derived(meta(agent));
 </script>
 
-<!-- The mock shows the folder in the project, the model and the context here. Those come in Step 2.8. -->
+<!-- The folder in the project, the model and the context use, as in the mock. -->
 <span class="meta">
-  <span class="p">{agent.folder}</span>
-  <span>started {localTime(agent.createdAt)}</span>
+  <span class="p">{shown.folder}</span>
+  {#if shown.model}<span>{shown.model}</span>{/if}
+  {#if shown.context}<span class:hi={shown.high}>{shown.context}</span>{/if}
 </span>

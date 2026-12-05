@@ -26,6 +26,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .st.stopped{width:9px;border:solid var(--dim);border-width:0 3px}
 .meta{display:flex;flex-wrap:wrap;gap:0 10px;color:var(--dim);font-size:11px}
 .meta .p{font-family:var(--mono);overflow-wrap:anywhere}
+.meta .hi{color:var(--wait)}
 .tnm{font-size:17px;font-weight:700;letter-spacing:-.01em;border-radius:4px}
 .tst{display:inline-flex;align-items:center;gap:7px;margin-right:auto;color:var(--dim);font-size:12px}
 @keyframes spin{to{transform:rotate(360deg)}}

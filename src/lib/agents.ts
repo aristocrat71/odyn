@@ -12,6 +12,15 @@ export type Report = {
   since: string;
 };
 
+/** What Claude Code's status line data says about an agent. A value it lacks is null. */
+export type Details = {
+  /** The folder inside the project, or a full path outside it. */
+  folder: string | null;
+  model: string | null;
+  /** How full the context is, in percent. Null before the first answer. */
+  context: number | null;
+};
+
 /** A running agent has no finer status until its hooks report one: `report` is null. */
 export type Agent = {
   id: string;
@@ -26,6 +35,8 @@ export type Agent = {
   ended: boolean;
   exitCode: number | null;
   report: Report | null;
+  /** Null until the status line of the agent's Claude Code has run. */
+  details: Details | null;
 };
 
 export function agentOf(info: SessionInfo): Agent {
@@ -41,7 +52,20 @@ export function agentOf(info: SessionInfo): Agent {
     ended: exited !== null,
     exitCode: exited ? exited.code : null,
     report: null,
+    details: null,
   };
+}
+
+/** The context use from which the mock shows it in the waiting colour. */
+const HIGH = 75;
+
+/** The line of small values under an agent. An agent starts in the folder of its project. */
+export function meta(agent: Agent) {
+  const details = agent.details;
+  if (!details) return { folder: "./", model: null, context: null, high: false };
+  const used = details.context ?? 0;
+  const context = `${used}% context`;
+  return { folder: details.folder ?? "./", model: details.model, context, high: used >= HIGH };
 }
 
 /** The status glyphs of the mock. A ring is an agent that runs with no turn in progress. */

@@ -219,6 +219,7 @@
     const { id } = agent;
     agent.status = "running";
     agent.report = null;
+    agent.details = null;
     // The talk bar appears now, and the pane must have its final size before the start.
     await tick();
     const pane = panes[id];
@@ -324,13 +325,19 @@
       const agent = agents.find((agent) => agent.id === id);
       if (agent) agent.report = status;
     });
+    // The status line command of each agent reports its folder, model and context use.
+    const detailing = pty.onDetails(({ id, details }) => {
+      const agent = agents.find((agent) => agent.id === id);
+      if (agent) agent.details = details;
+    });
     // Files dropped anywhere on the window are typed into the open agent as paths.
     const listening = getCurrentWebview().onDragDropEvent(({ payload }) => {
       if (payload.type !== "drop" || !open || !running) return;
       live.get(open.id)?.session?.drop(payload.paths);
       panes[open.id]?.scrollToBottom();
     });
-    return () => [listening, watching, reporting].forEach((on) => void on.then((unlisten) => unlisten()));
+    const all = [listening, watching, reporting, detailing];
+    return () => all.forEach((on) => void on.then((unlisten) => unlisten()));
   });
 </script>
 

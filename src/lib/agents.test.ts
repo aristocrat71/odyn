@@ -1,6 +1,7 @@
 // @ts-expect-error bun has the test runner built in, and its types are not installed
 import { expect, test } from "bun:test";
-import { agentOf, glyph, oneLine, statusLabel, tally, type Agent, type Report } from "./agents";
+import { agentOf, glyph, meta, oneLine, statusLabel, tally } from "./agents";
+import type { Agent, Details, Report } from "./agents";
 
 const info = {
   id: "a",
@@ -22,6 +23,7 @@ test("a running session becomes a running agent", () => {
     ended: false,
     exitCode: null,
     report: null,
+    details: null,
   });
   expect(statusLabel(agent)).toBe("running");
   expect(oneLine(agent)).toBe("Running");
@@ -91,4 +93,21 @@ test("a project tab counts the waiting and finished agents of its project only",
   expect(tally(agents, "p")).toEqual({ waiting: 2, finished: 1, working: true });
   expect(tally(agents, "q")).toEqual({ waiting: 0, finished: 1, working: false });
   expect(tally(agents, "none")).toEqual({ waiting: 0, finished: 0, working: false });
+});
+
+test("the folder, the model and the context use show under an agent, as in the mock", () => {
+  const detailed = (details: Details | null) => meta({ ...running(null), details });
+  // Before the first status line, an agent is in the folder of its project.
+  expect(detailed(null)).toEqual({ folder: "./", model: null, context: null, high: false });
+  const details = { folder: "crates/odyn-core", model: "Opus 5.5", context: 41 };
+  const want = { folder: "crates/odyn-core", model: "Opus 5.5", context: "41% context", high: false };
+  expect(detailed(details)).toEqual(want);
+  // Before the first answer there is no context use: the mock then shows 0.
+  const fresh = detailed({ folder: "./", model: "Sonnet 5.5", context: null });
+  expect(fresh).toEqual({ folder: "./", model: "Sonnet 5.5", context: "0% context", high: false });
+  expect(detailed({ ...details, context: 74 }).high).toBe(false);
+  expect(detailed({ ...details, context: 75 })).toMatchObject({ context: "75% context", high: true });
+  const outside = detailed({ folder: "/code/tablo", model: null, context: null });
+  expect(outside).toMatchObject({ folder: "/code/tablo", model: null });
+  expect(detailed({ folder: null, model: null, context: 3 }).folder).toBe("./");
 });
