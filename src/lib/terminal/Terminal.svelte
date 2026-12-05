@@ -10,6 +10,12 @@
   import { fontFamily, readTheme } from "./theme";
 
   type Props = {
+    /** False hides the pane. It keeps its text, and it is not drawn or measured. */
+    active?: boolean;
+    /** The size until the pane is first shown. */
+    cols?: number;
+    rows?: number;
+    /** The pane can take output now. */
     onready?: () => void;
     onresize?: (cols: number, rows: number) => void;
     /** What the terminal itself answers to the program, such as a cursor position report. */
@@ -17,7 +23,7 @@
     /** The owner clicked an http or https link in the output. */
     onlink?: (url: string) => void;
   };
-  let { onready, onresize, onreply, onlink }: Props = $props();
+  let { active = true, cols, rows, onready, onresize, onreply, onlink }: Props = $props();
 
   const FONT_SIZE = 13;
   const BOLD = 600;
@@ -27,6 +33,9 @@
   let host: HTMLDivElement;
   let term: Terminal | undefined;
   let fitter: FitAddon | undefined;
+  let webgl: WebglAddon | undefined;
+  let fontsLoaded = $state(false);
+  let opened = false;
 
   export function write(data: string | Uint8Array) {
     term?.write(data);
@@ -65,7 +74,8 @@
 
   // xterm copies only when it has keyboard focus, and this pane never has it.
   function oncopy(event: ClipboardEvent) {
-    if (!term?.hasSelection() || pageHasSelection() || !event.clipboardData) return;
+    if (!active || !term?.hasSelection() || pageHasSelection()) return;
+    if (!event.clipboardData) return;
     event.clipboardData.setData("text/plain", term.getSelection());
     event.preventDefault();
   }
@@ -86,16 +96,36 @@
   // If WebGL is missing or its context is lost, xterm's default renderer draws instead.
   function useWebgl(t: Terminal) {
     try {
-      const webgl = new WebglAddon();
-      webgl.onContextLoss(() => webgl.dispose());
-      t.loadAddon(webgl);
+      const addon = new WebglAddon();
+      addon.onContextLoss(() => addon.dispose());
+      t.loadAddon(addon);
+      webgl = addon;
     } catch (error) {
       console.warn("WebGL renderer not available, using the default renderer", error);
     }
   }
 
+  // A webview has few WebGL contexts, so only a pane that shows holds one.
+  $effect(() => {
+    if (!fontsLoaded || !active || !term || !fitter) return;
+    if (!opened) {
+      // xterm measures the font once at open, so this waits for the fonts and a visible host.
+      term.open(host);
+      lockInput(term);
+      opened = true;
+    }
+    useWebgl(term);
+    fitter.fit();
+    return () => {
+      webgl?.dispose();
+      webgl = undefined;
+    };
+  });
+
   onMount(() => {
     const t = new Terminal({
+      cols,
+      rows,
       fontFamily: fontFamily(),
       fontSize: FONT_SIZE,
       fontWeightBold: BOLD,
@@ -122,27 +152,23 @@
     t.onResize(({ cols, rows }) => onresize?.(cols, rows));
     document.addEventListener("copy", oncopy);
 
-    const resize = new ResizeObserver(() => fit.fit());
+    // xterm draws no cursor until its first focus. Leaving the other screen also starts it.
+    t.write("\x1b[?47l");
+    // A hidden pane has no size. Fitting it would shrink the program to nothing.
+    const resize = new ResizeObserver(() => active && opened && fit.fit());
+    resize.observe(host);
     const scheme = matchMedia("(prefers-color-scheme: dark)");
     const retheme = () => (t.options.theme = readTheme());
     scheme.addEventListener("change", retheme);
 
-    // xterm measures the font once at open, so both weights must be loaded first.
     const fonts = [400, BOLD].map((weight) =>
       document.fonts.load(`${weight} ${FONT_SIZE}px ${fontFamily()}`),
     );
     let disposed = false;
     Promise.allSettled(fonts).then(() => {
-      if (disposed) return;
-      t.open(host);
-      lockInput(t);
-      // xterm draws no cursor until its first focus. Leaving the other screen also starts it.
-      t.write("\x1b[?47l");
-      useWebgl(t);
-      fit.fit();
-      resize.observe(host);
-      onready?.();
+      if (!disposed) fontsLoaded = true;
     });
+    onready?.();
 
     return () => {
       disposed = true;
@@ -156,7 +182,7 @@
 </script>
 
 <!-- The fit addon reads the host's size, so the padding sits on the outer element. -->
-<div class="term">
+<div class="term" hidden={!active}>
   <div class="host" bind:this={host}></div>
 </div>
 
@@ -169,6 +195,9 @@
     background: var(--well);
     /* xterm stacks its layers with z-index. This keeps them under anything laid over the pane. */
     isolation: isolate;
+  }
+  .term[hidden] {
+    display: none;
   }
   .host {
     height: 100%;
