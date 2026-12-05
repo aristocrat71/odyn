@@ -10,6 +10,8 @@ pub mod project;
 pub mod pty;
 pub mod registry;
 pub mod session;
+#[cfg(unix)]
+pub mod socket;
 pub mod store;
 pub mod timestamp;
 
