@@ -8,9 +8,11 @@ use std::io::Write;
 use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use odyn_core::SessionId;
+use odyn_core::socket::Listener;
+use odyn_core::{CommandBuilder, Details, Registry, SessionId, Size};
 use serde_json::json;
 
 /// "Well under a second", with room for a busy test machine.
@@ -170,5 +172,62 @@ fn with_no_app_it_is_silent_and_a_failing_command_shows_what_it_printed() {
     assert!(
         took > Duration::from_secs(4) && took < Duration::from_secs(8),
         "{took:?}"
+    );
+}
+
+#[test]
+fn the_app_gets_the_folder_the_model_and_the_context_use_of_the_session() {
+    let folders = Folders::new();
+    let registry = Arc::new(Registry::default());
+    let project = registry.add_project(&folders.0.join("project")).id;
+    let mut command = CommandBuilder::new("/bin/sh");
+    command.args(["-c", "sleep 300"]);
+    let size = Size { rows: 24, cols: 80 };
+    let id = registry
+        .create(project, command, size, |_| {}, |_| {})
+        .unwrap()
+        .id;
+    let core = registry.clone();
+    let _listener = Listener::bind(&folders.socket(), move |message| {
+        core.notify(message).map_err(|error| error.to_string())
+    });
+    folders.status_line("home/.claude/settings.json", "printf line");
+    let known = |folder: &str, model: &str, used| {
+        let (shown, _) = folders.run(Some(id), &folders.data(folder, model, used));
+        assert_eq!(shown, b"line");
+        registry.reported(id).unwrap().details.unwrap()
+    };
+    let details = |folder: &str, model: &str, context| Details {
+        folder: Some(folder.into()),
+        model: Some(model.into()),
+        context,
+    };
+
+    // Before the first answer the context use is empty. The owner then changes the model.
+    assert_eq!(
+        known("project", "Opus 5.5", None),
+        details("./", "Opus 5.5", None)
+    );
+    let moved = known("project/src/app", "Sonnet 5.5", Some(41));
+    assert_eq!(moved, details("src/app", "Sonnet 5.5", Some(41)));
+    let outside = folders.0.join("other").to_string_lossy().into_owned();
+    assert_eq!(
+        known("other", "Sonnet 5.5", Some(42)),
+        details(&outside, "Sonnet 5.5", Some(42))
+    );
+    // Data with none of the fields gives empty details, and other data changes nothing.
+    folders.run(Some(id), "{}");
+    assert_eq!(
+        registry.reported(id).unwrap().details,
+        Some(Details::default())
+    );
+    folders.run(Some(id), "[]");
+    folders.run(
+        Some(SessionId::generate()),
+        &folders.data("project", "Opus 5.5", None),
+    );
+    assert_eq!(
+        registry.reported(id).unwrap().details,
+        Some(Details::default())
     );
 }
