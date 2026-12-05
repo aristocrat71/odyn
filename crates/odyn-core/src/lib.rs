@@ -9,6 +9,7 @@ pub mod project;
 pub mod pty;
 pub mod registry;
 pub mod session;
+pub mod store;
 pub mod timestamp;
 
 pub use event::{AttentionReason, Event, EventKind, InputSource, SessionStatus};
@@ -18,4 +19,5 @@ pub use project::{Project, Projects, Refused};
 pub use pty::{CommandBuilder, Exit, Pty, Size};
 pub use registry::{Registry, RunState, SessionInfo};
 pub use session::{Session, default_shell};
+pub use store::{Saved, SavedSession, Store, StoreError};
 pub use timestamp::Timestamp;

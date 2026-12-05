@@ -9,6 +9,7 @@ use crate::name::{self, NameError};
 use crate::{ProjectId, Timestamp};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Project {
     pub id: ProjectId,
     pub name: String,
