@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onDestroy, tick } from "svelte";
+  import { onDestroy, onMount, tick } from "svelte";
+  import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import TalkBar from "$lib/TalkBar.svelte";
   import Terminal from "$lib/terminal/Terminal.svelte";
@@ -88,6 +89,16 @@
     else if (action === "copy") pane.copySelection();
     else sendKeys(action.send);
   }
+
+  // Files dropped anywhere on the window are typed into the session as paths.
+  onMount(() => {
+    const listening = getCurrentWebview().onDragDropEvent(({ payload }) => {
+      if (payload.type !== "drop" || !session) return;
+      session.drop(payload.paths);
+      pane?.scrollToBottom();
+    });
+    return () => void listening.then((unlisten) => unlisten());
+  });
 
   onDestroy(() => session?.stop());
 </script>
