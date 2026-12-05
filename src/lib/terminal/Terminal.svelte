@@ -22,6 +22,7 @@
 
   let host: HTMLDivElement;
   let term: Terminal | undefined;
+  let fitter: FitAddon | undefined;
 
   export function write(data: string | Uint8Array) {
     term?.write(data);
@@ -29,6 +30,12 @@
 
   export function size() {
     return { cols: term?.cols ?? 80, rows: term?.rows ?? 24 };
+  }
+
+  /** Empties the pane for a new program, and measures it again now. */
+  export function clear() {
+    term?.reset();
+    fitter?.fit();
   }
 
   /** True when the program asked for the other arrow key codes (DECCKM). */
@@ -90,6 +97,7 @@
     });
     term = t;
     const fit = new FitAddon();
+    fitter = fit;
     t.loadAddon(fit);
     // Unicode 11 widths make emoji two cells wide, as other terminals do.
     t.loadAddon(new Unicode11Addon());
@@ -145,6 +153,8 @@
     overflow: hidden;
     padding: 16px 20px 24px;
     background: var(--well);
+    /* xterm stacks its layers with z-index. This keeps them under anything laid over the pane. */
+    isolation: isolate;
   }
   .host {
     height: 100%;
