@@ -4,8 +4,8 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::mpsc;
 
-use odyn_core::{CommandBuilder, Event, EventId, EventKind, Notice, Registry, RunState};
-use odyn_core::{SessionId, SessionInfo, Size, Store, Timestamp};
+use odyn_core::{CommandBuilder, Event, EventId, EventKind, Exit, Notice, Registry, RunState};
+use odyn_core::{SessionId, SessionInfo, Size, Store, Timestamp, launch};
 
 const SIZE: Size = Size { rows: 24, cols: 80 };
 const FIRST: &str = "5f1c2e0a-93b7-4d6e-8a1f-0c2d3e4f5a6b";
@@ -147,4 +147,36 @@ fn the_file_holds_nothing_else_that_a_hook_reports() {
     let null = r#""claude_session_id": null"#;
     let wanted = before.replace(null, &format!(r#""claude_session_id": "{FIRST}""#));
     assert_eq!(file.text(), wanted);
+}
+
+/// Starts a program in the stopped session that ends with code 1, as Claude Code does when
+/// it refuses a conversation. `hook` runs while the program waits. Gives "the resume failed".
+fn resume_ends_with_an_error(registry: &Registry, id: SessionId, hook: impl FnOnce()) -> bool {
+    let mut command = CommandBuilder::new("/bin/sh");
+    command.args(["-c", "read line; exit 1"]);
+    let (ended, exit) = mpsc::channel::<Exit>();
+    let on_exit = move |exit| ended.send(exit).unwrap();
+    let started = registry.restart(id, command, SIZE, |_| {}, on_exit);
+    started.unwrap();
+    hook();
+    registry.get(id).unwrap().write(b"\n").unwrap();
+    let exit = exit.recv().unwrap();
+    let heard = registry.reported(id).unwrap().last_event.is_some();
+    launch::resume_failed(exit, heard)
+}
+
+#[test]
+fn a_resume_failed_only_when_no_hook_of_the_new_program_ran() {
+    let file = File::new();
+    let registry = file.open();
+    let ash = start(&registry);
+    // The hook of the earlier program does not count for the next one.
+    hook(&registry, ash.id, EventKind::TurnEnded, Some(FIRST));
+    registry.stop_all();
+
+    assert!(resume_ends_with_an_error(&registry, ash.id, || {}));
+    // The conversation stays known: the owner can try again, or start a new one.
+    assert_eq!(conversation(&registry, ash.id).as_deref(), Some(FIRST));
+    let turn = || hook(&registry, ash.id, EventKind::TurnEnded, Some(FIRST));
+    assert!(!resume_ends_with_an_error(&registry, ash.id, turn));
 }
