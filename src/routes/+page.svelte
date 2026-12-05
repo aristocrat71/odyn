@@ -4,16 +4,16 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import AgentMeta from "$lib/AgentMeta.svelte";
   import Rail from "$lib/Rail.svelte";
+  import Tabs from "$lib/Tabs.svelte";
   import TalkBar from "$lib/TalkBar.svelte";
   import Wall from "$lib/Wall.svelte";
-  import { agentOf, folderName, glyph, statusLabel, type Agent } from "$lib/agents";
+  import { agentOf, glyph, statusLabel, type Agent } from "$lib/agents";
+  import * as store from "$lib/projects";
   import Terminal from "$lib/terminal/Terminal.svelte";
   import { isCloseKey, paneKey, platformOf } from "$lib/terminal/keys";
   import * as pty from "$lib/terminal/pty";
 
   const platform = platformOf(navigator.platform);
-  // Storing projects comes with Step 2.2. Until then the app remembers one folder.
-  const FOLDER_KEY = "odyn.folder";
   const FAILURES = {
     "not-found":
       "Claude Code did not start: your login shell found no claude command. Install Claude Code, or add it to the PATH that your shell sets.",
@@ -25,29 +25,53 @@
   type Live = { session: pty.Session; ready: boolean; queue: Uint8Array[] };
 
   let talk: TalkBar | undefined;
+  let projects = $state<store.Project[]>([]);
+  /** The project whose agents show in the left bar and on the wall. */
+  let projectId = $state<string | null>(null);
+  /** Every agent of every project. */
   let agents = $state<Agent[]>([]);
   /** The agent that is open full screen. Null shows the wall. */
   let openId = $state<string | null>(null);
-  let folder = $state(localStorage.getItem(FOLDER_KEY) ?? "");
-  /** A sentence about a start that failed, and the folder of that start. */
-  let problem = $state<{ sentence: string; folder: string } | null>(null);
+  /** A sentence about something that failed, and the project to start an agent in again. */
+  let problem = $state<{ sentence: string; retry?: string } | null>(null);
   const panes: Record<string, Terminal | undefined> = $state({});
   const live = new Map<string, Live>();
   // The size of the pane that showed last. A new agent starts with it.
   const paneSize = { cols: 80, rows: 24 };
 
+  const project = $derived(projects.find((project) => project.id === projectId));
+  const here = $derived(agents.filter((agent) => agent.project === projectId));
   const open = $derived(agents.find((agent) => agent.id === openId));
   const running = $derived(open?.status === "running");
 
-  async function choose() {
-    const picked = await pty.pickFolder(folder || undefined);
-    if (!picked) return;
-    folder = picked;
-    localStorage.setItem(FOLDER_KEY, folder);
-    await create(folder);
+  /** Opens a project on its wall, as in the mock. */
+  function show(id: string) {
+    if (id === projectId) return;
+    projectId = id;
+    openId = null;
   }
 
-  async function create(inFolder: string) {
+  /** Asks for a folder and opens it as a project. False when no project was added. */
+  async function addProject() {
+    const picked = await pty.pickFolder(project?.folder);
+    if (!picked) return false;
+    try {
+      const added = await store.addProject(picked);
+      if (!projects.some((known) => known.id === added.id)) projects.push(added);
+      show(added.id);
+      return true;
+    } catch (error) {
+      problem = { sentence: String(error) };
+      return false;
+    }
+  }
+
+  // With no project yet, "Start a new agent" asks for the project's folder first.
+  async function newAgent() {
+    if (projectId || (await addProject())) await create(projectId!);
+  }
+
+  async function create(inProject: string) {
     problem = null;
     const queue: Uint8Array[] = [];
     let id = "";
@@ -55,22 +79,22 @@
     const onOutput = (bytes: Uint8Array) => (id ? write(id, bytes) : queue.push(bytes));
     const onExit = (ended: pty.Ended) => (id ? exited(id, ended) : (early = ended));
     try {
-      const session = await pty.startClaude(inFolder, paneSize, onOutput, onExit);
+      const session = await pty.startClaude(inProject, paneSize, onOutput, onExit);
       id = session.info.id;
       live.set(id, { session, ready: false, queue });
       agents.push(agentOf(session.info));
       // As in the mock: a new agent shows large only when another one is open large.
-      if (openId) openId = id;
+      if (openId && inProject === projectId) openId = id;
       if (early) exited(id, early);
     } catch (error) {
-      fail(String(error), inFolder);
+      fail(String(error), inProject);
     }
   }
 
-  /** Shows why a start failed. The sentence is on the wall. */
-  function fail(sentence: string, inFolder: string) {
-    problem = { sentence, folder: inFolder };
-    openId = null;
+  /** Shows why a start failed. The sentence is on the wall of the agent's project. */
+  function fail(sentence: string, inProject: string) {
+    problem = { sentence, retry: inProject };
+    if (inProject === projectId) openId = null;
   }
 
   function write(id: string, bytes: Uint8Array) {
@@ -95,7 +119,7 @@
     if (!ended.failure) return;
     // Claude Code never ran, so the agent has nothing to keep.
     close(id);
-    fail(FAILURES[ended.failure], agent.folder);
+    fail(FAILURES[ended.failure], agent.project);
   }
 
   async function restart(agent: Agent) {
@@ -115,7 +139,7 @@
       resized(id, pane.size());
     } catch (error) {
       agent.status = "stopped";
-      fail(String(error), agent.folder);
+      fail(String(error), agent.project);
     }
   }
 
@@ -170,6 +194,11 @@
   onMount(() => {
     // After a reload of the page, the core can hold sessions that no pane shows. Close them.
     void pty.listSessions().then((left) => left.forEach((info) => pty.closeSession(info.id)));
+    // The core holds the projects for as long as the app runs.
+    void store.listProjects().then((known) => {
+      projects = known;
+      projectId ??= known[0]?.id ?? null;
+    });
     // Files dropped anywhere on the window are typed into the open agent as paths.
     const listening = getCurrentWebview().onDragDropEvent(({ payload }) => {
       if (payload.type !== "drop" || !open || !running) return;
@@ -182,15 +211,16 @@
 
 <svelte:window {onkeydown} {onmousedown} />
 
-<!-- The layout of the mock, without the project tabs of Step 2.2. -->
+<!-- The layout of the mock. -->
 <div class="app">
   <Rail
-    {agents}
+    agents={here}
     {openId}
     onwall={() => (openId = null)}
-    oncreate={choose}
+    oncreate={newAgent}
     onopen={(id) => (openId = id)}
   />
+  <Tabs {projects} openId={projectId} onopen={show} onadd={addProject} onedit={() => {}} />
   <main id="main" class:staged={open !== undefined}>
     {#if open}
       {@const agent = open}
@@ -206,31 +236,26 @@
         <AgentMeta {agent} />
       </header>
     {:else}
-      {#if problem}
-        {@const retry = problem.folder}
+      {#if problem && (problem.retry ?? projectId) === projectId}
+        {@const retry = problem.retry}
         <div class="empty" role="alert">
           <p>{problem.sentence}</p>
-          <div class="acts">
+          {#if retry}
             <button class="btn" onclick={() => create(retry)}>Try again</button>
-            <button class="btn" onclick={choose}>Choose folder</button>
-          </div>
+          {/if}
         </div>
       {/if}
-      <Wall {agents} onopen={(id) => (openId = id)}>
+      <Wall agents={here} onopen={(id) => (openId = id)}>
         {#snippet empty()}
-          {#if !problem}
+          {#if problem?.retry !== projectId}
             <div class="empty" role="status">
-              {#if folder}
-                <p>No agents are running in {folderName(folder)}.</p>
+              {#if project}
+                <p>No agents are running in {project.name}.</p>
+                <button class="btn" onclick={newAgent}>New agent</button>
               {:else}
-                <p>No agents are running. Choose a folder to start Claude Code in it.</p>
+                <p>No projects yet. Add a project folder to start Claude Code in it.</p>
+                <button class="btn" onclick={addProject}>Add project</button>
               {/if}
-              <div class="acts">
-                {#if folder}
-                  <button class="btn" onclick={() => create(folder)}>New agent</button>
-                {/if}
-                <button class="btn" onclick={choose}>Choose folder</button>
-              </div>
             </div>
           {/if}
         {/snippet}
@@ -259,7 +284,7 @@
   .app {
     display: grid;
     grid-template-columns: 264px minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr) auto;
     height: 100%;
   }
   #main {
@@ -299,10 +324,6 @@
   .empty p {
     margin: 0;
   }
-  .acts {
-    display: flex;
-    gap: 8px;
-  }
   #dock {
     grid-column: 2;
     padding: 10px 16px;
@@ -315,7 +336,7 @@
   @media (max-width: 760px) {
     .app {
       grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: auto minmax(0, 1fr) auto;
+      grid-template-rows: auto auto minmax(0, 1fr) auto;
     }
     #main,
     #dock {

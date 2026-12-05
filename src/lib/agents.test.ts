@@ -1,6 +1,6 @@
 // @ts-expect-error bun has the test runner built in, and its types are not installed
 import { expect, test } from "bun:test";
-import { agentOf, folderName, glyph, oneLine, statusLabel } from "./agents";
+import { agentOf, glyph, oneLine, statusLabel } from "./agents";
 
 const info = {
   id: "a",
@@ -35,11 +35,4 @@ test("an ended session becomes a stopped agent with its exit code", () => {
     expect(agent.status).toBe("stopped");
     expect(statusLabel(agent)).toBe("stopped");
   }
-});
-
-test("a folder is shown by its last part", () => {
-  expect(folderName("/Users/owner/code/odyn")).toBe("odyn");
-  expect(folderName("/Users/owner/code/odyn/")).toBe("odyn");
-  expect(folderName("C:\\code\\tablo")).toBe("tablo");
-  expect(folderName("/")).toBe("/");
 });

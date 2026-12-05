@@ -1,11 +1,9 @@
 //! Tauri commands for the sessions. The sessions and their logic are in `odyn-core`.
 
-use std::io;
-use std::path::Path;
-
 use odyn_core::launch::{self, StartFailure};
-use odyn_core::{Exit, Registry, Session, SessionId, SessionInfo, Size};
+use odyn_core::{Exit, ProjectId, Refused, Registry, Session, SessionId, SessionInfo, Size};
 use serde::Serialize;
+use std::io;
 use tauri::State;
 use tauri::ipc::{Channel, InvokeResponseBody};
 
@@ -45,19 +43,20 @@ fn with<T>(
     f(&session).map_err(|error| error.to_string())
 }
 
-/// Starts Claude Code in `folder` as a new session. Output arrives on `on_output`
-/// as raw bytes. An error is a sentence for the owner.
+/// Starts Claude Code as a new session of `project`, in the project's folder. Output
+/// arrives on `on_output` as raw bytes. An error is a sentence for the owner.
 #[tauri::command]
 pub fn pty_start(
     registry: State<Registry>,
-    folder: String,
+    project: ProjectId,
     cols: u16,
     rows: u16,
     on_output: Channel<InvokeResponseBody>,
     on_exit: Channel<Ended>,
 ) -> Result<SessionInfo, String> {
-    // Until the page has project tabs, each folder is its own project.
-    let project = registry.add_project(Path::new(&folder));
+    let project = registry
+        .project(project)
+        .ok_or(Refused::NoSuchProject.to_string())?;
     let command = launch::claude(&project.folder).map_err(|error| error.to_string())?;
     let (output, exit) = (send_output(on_output), send_exit(on_exit));
     registry

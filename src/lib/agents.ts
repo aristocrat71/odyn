@@ -27,11 +27,6 @@ export function agentOf(info: SessionInfo): Agent {
   };
 }
 
-/** The last part of a folder path. */
-export function folderName(folder: string): string {
-  return folder.split(/[/\\]/).filter(Boolean).pop() ?? folder;
-}
-
 /** The status next to an agent's name. */
 export function statusLabel(agent: Agent): string {
   if (agent.status === "running") return "running";

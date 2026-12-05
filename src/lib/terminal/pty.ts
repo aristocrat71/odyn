@@ -55,9 +55,9 @@ async function start(command: string, args: object, onOutput: OnOutput, onExit: 
   return session;
 }
 
-/** Starts Claude Code in `folder` as a new session. A rejection carries a sentence for the owner. */
-export function startClaude(folder: string, size: Size, onOutput: OnOutput, onExit: OnExit) {
-  return start("pty_start", { folder, ...size }, onOutput, onExit);
+/** Starts Claude Code as a new session of a project. A rejection carries a sentence for the owner. */
+export function startClaude(project: string, size: Size, onOutput: OnOutput, onExit: OnExit) {
+  return start("pty_start", { project, ...size }, onOutput, onExit);
 }
 
 /** Starts Claude Code again in a session that has ended, in the same folder. */

@@ -13,8 +13,8 @@
   let { agents, openId, onwall, oncreate, onopen }: Props = $props();
 </script>
 
-<!-- The left bar of the mock. It lists every agent until projects come in Step 2.2. -->
-<nav id="rail" aria-label="Agents">
+<!-- The left bar of the mock. `agents` are those of the open project. -->
+<nav id="rail" aria-label="Agents in the open project">
   <div class="brand">odyn</div>
   <button class="rall" aria-current={openId === null} onclick={onwall}>
     <span>All agents</span><span>{agents.length}</span>
@@ -44,7 +44,7 @@
 
 <style>
   #rail {
-    grid-row: 1 / 3;
+    grid-row: 1 / 4;
     display: flex;
     flex-direction: column;
     gap: 10px;
