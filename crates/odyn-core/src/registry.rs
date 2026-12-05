@@ -10,6 +10,7 @@ use serde::Serialize;
 use crate::name;
 use crate::pty::{CommandBuilder, Exit, Size};
 use crate::store::{self, Saved, SavedSession, Store};
+use crate::{Event, EventKind, Notice, NoticeError};
 use crate::{Project, ProjectId, Projects, Refused, Session, SessionId, Timestamp};
 
 /// Whether the program of a session runs. Finer status comes from hooks, later.
@@ -45,6 +46,16 @@ struct Entry {
     session: Option<Arc<Session>>,
     /// Counts the starts, so the exit of an earlier program is not taken for this one's.
     run: u32,
+    /// What the hooks of the agent reported. Empty until the first hook.
+    reported: Reported,
+}
+
+/// The newest report of a session's agent. It is not saved.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Reported {
+    pub last_event: Option<Event>,
+    /// The agent's own id of its conversation, from the newest hook that had one.
+    pub agent_session_id: Option<String>,
 }
 
 /// Why the projects and sessions are not saved now.
@@ -199,6 +210,7 @@ impl Registry {
             info: info.clone(),
             session: Some(Arc::new(session)),
             run: 0,
+            reported: Reported::default(),
         });
         inner.save();
         Ok(info)
@@ -258,6 +270,33 @@ impl Registry {
         let inner = lock(&self.inner);
         let entry = inner.entries.iter().find(|entry| entry.info.id == id)?;
         entry.session.clone()
+    }
+
+    /// Takes one message of `odyn notify` and records its event on the session.
+    /// A message that is broken, or for no session, changes nothing.
+    pub fn notify(&self, message: &[u8]) -> Result<(), NoticeError> {
+        let notice = Notice::parse(message)?;
+        let id = notice.event.session;
+        let mut inner = lock(&self.inner);
+        let entry = inner.entries.iter_mut().find(|entry| entry.info.id == id);
+        let entry = entry.ok_or(NoticeError::NoSuchSession(id))?;
+        if let EventKind::SessionStarted { project, .. } = &notice.event.kind
+            && *project != entry.info.project
+        {
+            return Err(NoticeError::WrongProject);
+        }
+        entry.reported.last_event = Some(notice.event);
+        if notice.agent_session_id.is_some() {
+            entry.reported.agent_session_id = notice.agent_session_id;
+        }
+        Ok(())
+    }
+
+    /// What the hooks of a session's agent reported last.
+    pub fn reported(&self, id: SessionId) -> Option<Reported> {
+        let inner = lock(&self.inner);
+        let entry = inner.entries.iter().find(|entry| entry.info.id == id)?;
+        Some(entry.reported.clone())
     }
 
     /// Stops the program of a session, waits for it, and removes the session.
@@ -347,6 +386,7 @@ impl Inner {
             },
             session: None,
             run: 0,
+            reported: Reported::default(),
         };
         self.entries = saved.sessions.into_iter().map(entry).collect();
     }
