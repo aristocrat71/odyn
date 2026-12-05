@@ -3,7 +3,9 @@
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import AgentMeta from "$lib/AgentMeta.svelte";
+  import Rail from "$lib/Rail.svelte";
   import TalkBar from "$lib/TalkBar.svelte";
+  import Wall from "$lib/Wall.svelte";
   import { agentOf, folderName, glyph, statusLabel, type Agent } from "$lib/agents";
   import Terminal from "$lib/terminal/Terminal.svelte";
   import { isCloseKey, paneKey, platformOf } from "$lib/terminal/keys";
@@ -57,7 +59,8 @@
       id = session.info.id;
       live.set(id, { session, ready: false, queue });
       agents.push(agentOf(session.info));
-      openId = id;
+      // As in the mock: a new agent shows large only when another one is open large.
+      if (openId) openId = id;
       if (early) exited(id, early);
     } catch (error) {
       fail(String(error), inFolder);
@@ -179,8 +182,15 @@
 
 <svelte:window {onkeydown} {onmousedown} />
 
-<!-- The mock's open agent: a header, a pane with no frame, and the talk bar. -->
+<!-- The layout of the mock, without the project tabs of Step 2.2. -->
 <div class="app">
+  <Rail
+    {agents}
+    {openId}
+    onwall={() => (openId = null)}
+    oncreate={choose}
+    onopen={(id) => (openId = id)}
+  />
   <main id="main" class:staged={open !== undefined}>
     {#if open}
       {@const agent = open}
@@ -192,6 +202,7 @@
         {#if !running}
           <button class="btn" onclick={() => restart(agent)}>Start again</button>
         {/if}
+        <button class="btn" onclick={() => (openId = null)}>Back</button>
         <AgentMeta {agent} />
       </header>
     {:else}
@@ -205,21 +216,25 @@
           </div>
         </div>
       {/if}
-      {#if !problem}
-        <div class="empty" role="status">
-          {#if folder}
-            <p>No agents are running in {folderName(folder)}.</p>
-          {:else}
-            <p>No agents are running. Choose a folder to start Claude Code in it.</p>
+      <Wall {agents} onopen={(id) => (openId = id)}>
+        {#snippet empty()}
+          {#if !problem}
+            <div class="empty" role="status">
+              {#if folder}
+                <p>No agents are running in {folderName(folder)}.</p>
+              {:else}
+                <p>No agents are running. Choose a folder to start Claude Code in it.</p>
+              {/if}
+              <div class="acts">
+                {#if folder}
+                  <button class="btn" onclick={() => create(folder)}>New agent</button>
+                {/if}
+                <button class="btn" onclick={choose}>Choose folder</button>
+              </div>
+            </div>
           {/if}
-          <div class="acts">
-            {#if folder}
-              <button class="btn" onclick={() => create(folder)}>New agent</button>
-            {/if}
-            <button class="btn" onclick={choose}>Choose folder</button>
-          </div>
-        </div>
-      {/if}
+        {/snippet}
+      </Wall>
     {/if}
     <!-- Every agent keeps its own pane, so a hidden agent keeps its text. Only the open one shows. -->
     {#each agents as agent (agent.id)}
@@ -242,12 +257,13 @@
 
 <style>
   .app {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: 264px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
     height: 100%;
   }
   #main {
-    flex: 1;
+    grid-column: 2;
     min-height: 0;
     overflow: auto;
     padding: 16px;
@@ -288,11 +304,22 @@
     gap: 8px;
   }
   #dock {
+    grid-column: 2;
     padding: 10px 16px;
     background: var(--surface);
     border-top: 1px solid var(--line);
   }
   #dock[hidden] {
     display: none;
+  }
+  @media (max-width: 760px) {
+    .app {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr) auto;
+    }
+    #main,
+    #dock {
+      grid-column: 1;
+    }
   }
 </style>
