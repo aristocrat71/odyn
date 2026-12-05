@@ -68,3 +68,132 @@ impl Hook {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const COMMON: &str =
+        r#""session_id":"5f1c2e0a","transcript_path":"/t.jsonl","cwd":"/code/odyn""#;
+
+    fn notice(rest: &str) -> Option<Notice> {
+        let hook: Hook = serde_json::from_str(&format!("{{{COMMON},{rest}}}")).unwrap();
+        let session = "019ae8a4-3c00-7000-8000-000000000002".parse().unwrap();
+        let project = "019ae8a4-3c00-7000-8000-000000000003".parse().ok();
+        hook.notice(session, project)
+    }
+
+    fn kind(rest: &str) -> EventKind {
+        notice(rest).unwrap().event.kind
+    }
+
+    #[test]
+    fn each_hook_of_the_settings_file_gives_its_event() {
+        let attention = |reason| EventKind::NeedsAttention { reason };
+        let tool = |ok| EventKind::ToolFinished {
+            name: "Bash".into(),
+            ok,
+        };
+        let cases = [
+            (
+                r#""hook_event_name":"UserPromptSubmit","prompt":"a secret""#,
+                EventKind::PromptSubmitted {
+                    source: InputSource::Keyboard,
+                },
+            ),
+            (
+                r#""hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"x"}"#,
+                EventKind::ToolStarted {
+                    name: "Bash".into(),
+                },
+            ),
+            (
+                r#""hook_event_name":"PostToolUse","tool_name":"Bash","tool_response":{}"#,
+                tool(true),
+            ),
+            (
+                r#""hook_event_name":"PostToolUseFailure","tool_name":"Bash""#,
+                tool(false),
+            ),
+            (
+                r#""hook_event_name":"PermissionRequest","tool_name":"Bash""#,
+                attention(AttentionReason::Permission),
+            ),
+            (
+                r#""hook_event_name":"PermissionDenied""#,
+                EventKind::AttentionCleared,
+            ),
+            (
+                r#""hook_event_name":"Notification","notification_type":"permission_prompt""#,
+                attention(AttentionReason::Permission),
+            ),
+            (
+                r#""hook_event_name":"Notification","notification_type":"idle_prompt""#,
+                attention(AttentionReason::Input),
+            ),
+            (
+                r#""hook_event_name":"Stop","last_assistant_message":"ok""#,
+                EventKind::TurnEnded,
+            ),
+            (
+                r#""hook_event_name":"StopFailure""#,
+                attention(AttentionReason::Failed),
+            ),
+            (
+                r#""hook_event_name":"SessionEnd","reason":"prompt_input_exit""#,
+                EventKind::SessionEnded {
+                    reason: "prompt_input_exit".into(),
+                },
+            ),
+        ];
+        for (rest, want) in cases {
+            assert_eq!(kind(rest), want, "{rest}");
+        }
+    }
+
+    #[test]
+    fn the_start_names_the_project_the_folder_and_the_conversation() {
+        let start = r#""hook_event_name":"SessionStart","source":"startup""#;
+        let EventKind::SessionStarted {
+            project,
+            cwd,
+            agent_kind,
+            agent_session_id,
+        } = kind(start)
+        else {
+            panic!("not a start");
+        };
+        assert_eq!(project.to_string(), "019ae8a4-3c00-7000-8000-000000000003");
+        assert_eq!(cwd, PathBuf::from("/code/odyn"));
+        assert_eq!(agent_kind, "claude");
+        assert_eq!(agent_session_id.as_deref(), Some("5f1c2e0a"));
+
+        let hook: Hook = serde_json::from_str(&format!("{{{COMMON},{start}}}")).unwrap();
+        assert_eq!(hook.notice(SessionId::generate(), None), None);
+    }
+
+    #[test]
+    fn every_event_has_the_conversation_id_and_no_content() {
+        let stop = notice(r#""hook_event_name":"Stop","last_assistant_message":"a secret""#);
+        let stop = stop.unwrap();
+        assert_eq!(stop.agent_session_id.as_deref(), Some("5f1c2e0a"));
+        let prompt = notice(r#""hook_event_name":"UserPromptSubmit","prompt":"a secret""#);
+        for sent in [stop, prompt.unwrap()] {
+            let line = String::from_utf8(sent.to_line()).unwrap();
+            assert!(
+                !line.contains("secret") && !line.contains("/t.jsonl"),
+                "{line}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_hook_with_no_status_gives_nothing() {
+        assert_eq!(notice(r#""hook_event_name":"SubagentStop""#), None);
+        assert_eq!(notice(r#""hook_event_name":"FromTheFuture""#), None);
+        assert_eq!(notice(r#""hook_event_name":"Notification""#), None);
+        let other = r#""hook_event_name":"Notification","notification_type":"auth_success""#;
+        assert_eq!(notice(other), None);
+        assert_eq!(notice(r#""hook_event_name":"PreToolUse""#), None);
+    }
+}
