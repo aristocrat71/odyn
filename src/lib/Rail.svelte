@@ -1,6 +1,6 @@
 <script lang="ts">
   import AgentMeta from "$lib/AgentMeta.svelte";
-  import { folderName, glyph, oneLine, statusLabel, type Agent } from "$lib/agents";
+  import { glyph, oneLine, statusLabel, type Agent } from "$lib/agents";
 
   type Props = {
     agents: Agent[];
@@ -24,7 +24,7 @@
   </button>
   <div class="rlist">
     {#each agents as agent (agent.id)}
-      {@const name = folderName(agent.folder)}
+      {@const name = agent.name}
       <button
         class="rs"
         class:on={agent.id === openId}

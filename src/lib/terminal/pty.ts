@@ -4,6 +4,9 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 /** What the core knows about a session. `created_at` is UTC, as RFC 3339 text. */
 export type SessionInfo = {
   id: string;
+  project: string;
+  /** A short tree name, unique in the project. */
+  name: string;
   folder: string;
   created_at: string;
   state: { type: "running" } | { type: "exited"; code: number | null };

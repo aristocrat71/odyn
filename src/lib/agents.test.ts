@@ -2,12 +2,20 @@
 import { expect, test } from "bun:test";
 import { agentOf, folderName, glyph, oneLine, statusLabel } from "./agents";
 
-const info = { id: "a", folder: "/Users/owner/code/odyn", created_at: "2026-12-04T10:15:00Z" };
+const info = {
+  id: "a",
+  project: "p",
+  name: "ash",
+  folder: "/Users/owner/code/odyn",
+  created_at: "2026-12-04T10:15:00Z",
+};
 
 test("a running session becomes a running agent", () => {
   const agent = agentOf({ ...info, state: { type: "running" } });
   expect(agent).toEqual({
     id: "a",
+    project: "p",
+    name: "ash",
     folder: "/Users/owner/code/odyn",
     createdAt: "2026-12-04T10:15:00Z",
     status: "running",
@@ -29,7 +37,7 @@ test("an ended session becomes a stopped agent with its exit code", () => {
   }
 });
 
-test("an agent is named after the last part of its folder", () => {
+test("a folder is shown by its last part", () => {
   expect(folderName("/Users/owner/code/odyn")).toBe("odyn");
   expect(folderName("/Users/owner/code/odyn/")).toBe("odyn");
   expect(folderName("C:\\code\\tablo")).toBe("tablo");

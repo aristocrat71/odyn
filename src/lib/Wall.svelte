@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import AgentMeta from "$lib/AgentMeta.svelte";
-  import { folderName, glyph, statusLabel, type Agent } from "$lib/agents";
+  import { glyph, statusLabel, type Agent } from "$lib/agents";
 
   type Props = {
     agents: Agent[];
@@ -16,7 +16,7 @@
 {#if agents.length}
   <div class="grid">
     {#each agents as agent (agent.id)}
-      {@const name = folderName(agent.folder)}
+      {@const name = agent.name}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
       <article class="tile" aria-label="Agent {name}" onclick={() => onopen(agent.id)}>
         <header>

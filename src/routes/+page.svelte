@@ -195,7 +195,7 @@
     {#if open}
       {@const agent = open}
       <header>
-        <span class="tnm">{folderName(agent.folder)}</span>
+        <span class="tnm">{agent.name}</span>
         <span class="tst">
           <span class="st {glyph(agent)}" aria-hidden="true"></span>{statusLabel(agent)}
         </span>

@@ -4,6 +4,9 @@ import type { SessionInfo } from "$lib/terminal/pty";
 /** `running` has no finer status until the hooks of M2 report one. */
 export type Agent = {
   id: string;
+  /** The id of the agent's project. */
+  project: string;
+  name: string;
   folder: string;
   /** UTC, as RFC 3339 text. */
   createdAt: string;
@@ -15,6 +18,8 @@ export function agentOf(info: SessionInfo): Agent {
   const exited = info.state.type === "exited" ? info.state : null;
   return {
     id: info.id,
+    project: info.project,
+    name: info.name,
     folder: info.folder,
     createdAt: info.created_at,
     status: exited ? "stopped" : "running",
@@ -22,7 +27,7 @@ export function agentOf(info: SessionInfo): Agent {
   };
 }
 
-/** The last part of a folder path. Agents get their own names with the projects. */
+/** The last part of a folder path. */
 export function folderName(folder: string): string {
   return folder.split(/[/\\]/).filter(Boolean).pop() ?? folder;
 }
