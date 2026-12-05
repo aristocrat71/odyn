@@ -86,3 +86,8 @@ export function talkKey(
   }
   return null;
 }
+
+/** ⌥W closes the open agent, as in the mock. The key's letter changes with Alt, so this reads the code. */
+export function isCloseKey(e: Omit<Key, "key"> & { code: string }): boolean {
+  return e.code === "KeyW" && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
+}
