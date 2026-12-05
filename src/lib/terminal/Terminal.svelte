@@ -1,0 +1,109 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { Terminal } from "@xterm/xterm";
+  import { FitAddon } from "@xterm/addon-fit";
+  import { Unicode11Addon } from "@xterm/addon-unicode11";
+  import { WebglAddon } from "@xterm/addon-webgl";
+  import "@xterm/xterm/css/xterm.css";
+  import { fontFamily, readTheme } from "./theme";
+
+  let { onready }: { onready?: () => void } = $props();
+
+  const FONT_SIZE = 13;
+  const BOLD = 600;
+  // xterm multiplies the font's own line height (1.3). This gives the mock's 20px rows.
+  const LINE_HEIGHT = 1.19;
+
+  let host: HTMLDivElement;
+  let term: Terminal | undefined;
+
+  export function write(data: string | Uint8Array) {
+    term?.write(data);
+  }
+
+  // xterm focuses its hidden textarea on every click. A disabled one cannot take focus.
+  function lockInput(t: Terminal) {
+    if (!t.textarea) return;
+    t.textarea.disabled = true;
+    t.textarea.tabIndex = -1;
+  }
+
+  // If WebGL is missing or its context is lost, xterm's default renderer draws instead.
+  function useWebgl(t: Terminal) {
+    try {
+      const webgl = new WebglAddon();
+      webgl.onContextLoss(() => webgl.dispose());
+      t.loadAddon(webgl);
+    } catch (error) {
+      console.warn("WebGL renderer not available, using the default renderer", error);
+    }
+  }
+
+  onMount(() => {
+    const t = new Terminal({
+      fontFamily: fontFamily(),
+      fontSize: FONT_SIZE,
+      fontWeightBold: BOLD,
+      lineHeight: LINE_HEIGHT,
+      theme: readTheme(),
+      disableStdin: true,
+      allowProposedApi: true,
+    });
+    term = t;
+    const fit = new FitAddon();
+    t.loadAddon(fit);
+    // Unicode 11 widths make emoji two cells wide, as other terminals do.
+    t.loadAddon(new Unicode11Addon());
+    t.unicode.activeVersion = "11";
+    t.attachCustomKeyEventHandler(() => false);
+
+    const resize = new ResizeObserver(() => fit.fit());
+    const scheme = matchMedia("(prefers-color-scheme: dark)");
+    const retheme = () => (t.options.theme = readTheme());
+    scheme.addEventListener("change", retheme);
+
+    // xterm measures the font once at open, so both weights must be loaded first.
+    const fonts = [400, BOLD].map((weight) =>
+      document.fonts.load(`${weight} ${FONT_SIZE}px ${fontFamily()}`),
+    );
+    let disposed = false;
+    Promise.allSettled(fonts).then(() => {
+      if (disposed) return;
+      t.open(host);
+      lockInput(t);
+      useWebgl(t);
+      fit.fit();
+      resize.observe(host);
+      onready?.();
+    });
+
+    return () => {
+      disposed = true;
+      resize.disconnect();
+      scheme.removeEventListener("change", retheme);
+      t.dispose();
+      term = undefined;
+    };
+  });
+</script>
+
+<!-- The fit addon reads the host's size, so the padding sits on the outer element. -->
+<div class="term">
+  <div class="host" bind:this={host}></div>
+</div>
+
+<style>
+  .term {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    padding: 16px 20px 24px;
+    background: var(--well);
+  }
+  .host {
+    height: 100%;
+  }
+  .host :global(.xterm-helper-textarea) {
+    pointer-events: none;
+  }
+</style>
