@@ -2,9 +2,16 @@
 //! a project among the projects, a session among the sessions of its project.
 
 use std::fmt;
+use std::path::Path;
 
 /// The longest name, in characters.
 pub const MAX_CHARS: usize = 24;
+
+/// The names that new sessions get, in this order. Tree names are easy to tell apart when spoken.
+pub const TREE_NAMES: [&str; 14] = [
+    "ash", "birch", "cedar", "elm", "fir", "oak", "pine", "hazel", "rowan", "yew", "alder",
+    "larch", "maple", "willow",
+];
 
 /// Why a name is refused. The text of each is a sentence for the owner.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,9 +71,97 @@ pub fn checked(raw: &str, taken: &[&str]) -> Result<String, NameError> {
     }
 }
 
+fn is_taken(name: &str, taken: &[&str]) -> bool {
+    taken.iter().any(|other| same(other, name))
+}
+
+/// The name of a new session: the first tree name that is free in its project.
+/// When every tree name is in use, the name is "agent" with a number.
+pub fn for_session(taken: &[&str]) -> String {
+    let trees = TREE_NAMES.iter().map(|name| name.to_string());
+    let numbered = (taken.len() + 1..).map(|n| format!("agent{n}"));
+    let mut names = trees.chain(numbered);
+    names.find(|name| !is_taken(name, taken)).expect("endless")
+}
+
+/// The name of a new project: the last part of its folder, without forbidden characters.
+/// When that name is in use, it gets the first free number: "odyn-2", "odyn-3".
+pub fn for_project(folder: &Path, taken: &[&str]) -> String {
+    let last = folder.file_name().unwrap_or_default().to_string_lossy();
+    let kept: String = last.chars().filter(|c| allowed(*c)).collect();
+    let cut: String = kept.trim().chars().take(MAX_CHARS).collect();
+    let base = clean(&cut).unwrap_or_else(|_| "project".into());
+    let numbered = (2..).map(|n| {
+        let suffix = format!("-{n}");
+        let room = MAX_CHARS - suffix.len();
+        let head: String = base.chars().take(room).collect();
+        format!("{}{suffix}", head.trim_end())
+    });
+    let mut names = std::iter::once(base.clone()).chain(numbered);
+    names.find(|name| !is_taken(name, taken)).expect("endless")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_new_sessions_get_different_tree_names() {
+        assert_eq!(for_session(&[]), "ash");
+        // The second session would also be "ash", so it gets the next free name.
+        assert_eq!(for_session(&["ash"]), "birch");
+        assert_eq!(for_session(&["ASH", "Birch"]), "cedar");
+        assert_eq!(for_session(&["ash", "cedar"]), "birch");
+        assert_eq!(for_session(&["api server"]), "ash");
+    }
+
+    #[test]
+    fn a_session_gets_a_numbered_name_when_the_tree_names_run_out() {
+        let mut taken: Vec<String> = TREE_NAMES.iter().map(|name| name.to_string()).collect();
+        for want in ["agent15", "agent16"] {
+            let refs: Vec<&str> = taken.iter().map(String::as_str).collect();
+            let name = for_session(&refs);
+            assert_eq!(name, want);
+            taken.push(name);
+        }
+        // A number that the owner already used is skipped.
+        taken.push("Agent18".into());
+        let refs: Vec<&str> = taken.iter().map(String::as_str).collect();
+        assert_eq!(for_session(&refs), "agent19");
+        assert!(
+            TREE_NAMES
+                .iter()
+                .all(|name| clean(name).as_deref() == Ok(*name))
+        );
+    }
+
+    #[test]
+    fn a_project_is_named_after_the_last_part_of_its_folder() {
+        assert_eq!(
+            for_project(Path::new("/Users/owner/code/odyn"), &[]),
+            "odyn"
+        );
+        assert_eq!(for_project(Path::new("/code/Tablo/"), &[]), "Tablo");
+        assert_eq!(
+            for_project(Path::new("/code/my site (old)!"), &[]),
+            "my site old"
+        );
+        assert_eq!(for_project(Path::new("/"), &[]), "project");
+        assert_eq!(for_project(Path::new("/code/@@@"), &[]), "project");
+        let long = for_project(Path::new(&format!("/code/{}", "a".repeat(40))), &[]);
+        assert_eq!(long, "a".repeat(MAX_CHARS));
+    }
+
+    #[test]
+    fn two_projects_with_the_same_folder_name_get_different_names() {
+        let folder = Path::new("/work/api");
+        assert_eq!(for_project(folder, &["api"]), "api-2");
+        assert_eq!(for_project(folder, &["API", "api-2"]), "api-3");
+        let long = "a".repeat(MAX_CHARS);
+        let second = for_project(Path::new(&format!("/code/{long}")), &[&long]);
+        assert_eq!(second, format!("{}-2", "a".repeat(MAX_CHARS - 2)));
+        assert_eq!(clean(&second), Ok(second.clone()));
+    }
 
     #[test]
     fn a_name_loses_the_space_around_it_and_keeps_one_space_between_words() {
