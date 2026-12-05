@@ -348,6 +348,7 @@
   />
   <Tabs
     {projects}
+    {agents}
     {platform}
     {help}
     openId={projectId}
@@ -367,7 +368,7 @@
     {/if}
     {#if open}
       {@const agent = open}
-      <header>
+      <header class:waiting={glyph(agent) === "waiting"}>
         <button
           class="tnm"
           title="Rename {agent.name}"
@@ -484,6 +485,12 @@
     padding: 8px 20px;
     background: var(--surface);
     border-bottom: 1px solid var(--line);
+  }
+  header.waiting {
+    background: color-mix(in srgb, var(--wait) 14%, var(--surface));
+  }
+  .waiting .tst {
+    color: var(--wait);
   }
   header :global(.meta) {
     flex-basis: 100%;
