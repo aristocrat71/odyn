@@ -12,6 +12,7 @@
   import Wall from "$lib/Wall.svelte";
   import { agentOf, glyph, startLabel, statusLabel, type Agent } from "$lib/agents";
   import { nextWaiting, waitingList } from "$lib/attention";
+  import * as hotkey from "$lib/hotkey";
   import * as mic from "$lib/mic";
   import * as store from "$lib/projects";
   import Terminal from "$lib/terminal/Terminal.svelte";
@@ -66,6 +67,8 @@
   let transcribing = $state(false);
   /** Why the last hold gave no text. */
   let unheard = $state<string | null>(null);
+  /** The keys of the talk hotkey, while Odyn holds them. The help panel lists them. */
+  let talkKeys = $state<string | null>(null);
   /** True after the owner asked to remove a project that has agents. */
   let confirming = $state(false);
   /** The agents that were open, the last one first. ⌃Tab walks through them. */
@@ -383,6 +386,15 @@
     void shown.catch((error) => (settle(), failed(error)));
   }
 
+  /** The talk hotkey goes down or up, in any app. Odyn comes to the front and listens. */
+  function hotkeyed({ down, front }: hotkey.Press) {
+    if (!down) return listen(false);
+    const to = hotkey.route(front, open ? { name: open.name, running } : null);
+    if (to.raise) hotkey.raise().catch((error) => console.warn("come to the front", error));
+    if (to.record) listen(true);
+    else unheard = to.say;
+  }
+
   // The recording ends when its agent stops or leaves the screen.
   $effect(() => {
     if (!running) listen(false);
@@ -468,7 +480,12 @@
       const agent = agents.find((agent) => agent.id === id);
       if (agent) agent.resumable = true;
     });
-    const all = [listening, watching, reporting, detailing, resuming];
+    void hotkey.info().then((known) => {
+      talkKeys = known.label;
+      unheard ??= known.problem;
+    });
+    const talking = hotkey.onPress(hotkeyed);
+    const all = [listening, watching, reporting, detailing, resuming, talking];
     return () => all.forEach((on) => void on.then((unlisten) => unlisten()));
   });
 </script>
@@ -596,7 +613,7 @@
       ontalk={listen}
     />
   </div>
-  {#if panel === "help"}<HelpPanel {platform} onclose={() => (panel = null)} />{/if}
+  {#if panel === "help"}<HelpPanel {platform} {talkKeys} onclose={() => (panel = null)} />{/if}
   {#if listed}
     <WaitingPanel
       {waiting}

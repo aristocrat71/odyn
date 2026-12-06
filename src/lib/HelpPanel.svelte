@@ -1,13 +1,16 @@
 <script lang="ts">
   import type { Platform } from "$lib/terminal/keys";
 
-  let { platform, onclose }: { platform: Platform; onclose: () => void } = $props();
+  type Props = { platform: Platform; talkKeys: string | null; onclose: () => void };
+  let { platform, talkKeys, onclose }: Props = $props();
 
   let panel: HTMLElement;
   const mac = $derived(platform === "mac");
   // The things to say are not listed until Odyn knows them.
   const rows = $derived([
     ["Hold Space", "Talk to the open agent"],
+    // Not in the mock: the talk hotkey, when Odyn holds one.
+    ...(talkKeys ? [[`Hold ${talkKeys}`, "Talk to the open agent, from any app"]] : []),
     ["/", "Type a command"],
     [mac ? "⌘1 to ⌘9" : "Ctrl+1 to Ctrl+9", "Switch project"],
     [mac ? "⌃Tab, ⌃⇧Tab" : "Ctrl+Tab, Ctrl+Shift+Tab", "Cycle agents, most recent first"],
