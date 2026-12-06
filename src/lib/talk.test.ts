@@ -1,6 +1,7 @@
 // @ts-expect-error bun has the test runner built in, and its types are not installed
 import { expect, test } from "bun:test";
-import { command, EMPTY, hear, type Draft } from "./talk";
+import type { Named } from "./route";
+import { command, EMPTY, hear, plan, type Draft } from "./talk";
 
 const SAID = "rerun the failing tests";
 /** The owner changes the text of the bar, as the text field does. */
@@ -55,4 +56,55 @@ test("a transcript with no words changes nothing", () => {
   const draft = typed(EMPTY, "my draft");
   expect(hear(draft, "  ")).toBe(draft);
   expect(hear(EMPTY, "")).toBe(EMPTY);
+});
+
+const AGENTS: Named[] = [
+  { id: "1", name: "ash", status: "running" },
+  { id: "2", name: "birch", status: "running" },
+  { id: "3", name: "birth", status: "running" },
+  { id: "4", name: "cedar", status: "stopped" },
+];
+
+test("a transcript with a name shows its agent, and Enter sends the rest there", () => {
+  const draft = hear(EMPTY, "Burch, run the tests");
+  expect(plan(draft, AGENTS)).toEqual({
+    to: "birch",
+    held: false,
+    hint: "Enter sends to birch. Esc cancels.",
+    send: { text: "run the tests", id: "2" },
+  });
+});
+
+test("the agent follows the text when the owner edits the name", () => {
+  const heard = hear(EMPTY, "ash, run the tests");
+  expect(plan(heard, AGENTS).send).toEqual({ text: "run the tests", id: "1" });
+  expect(plan(typed(heard, "birch, run the tests"), AGENTS).send?.id).toBe("2");
+  const none = typed(heard, "run the tests");
+  expect(plan(none, AGENTS)).toMatchObject({ to: null, send: { text: none.text, id: null } });
+});
+
+test("a text with no name is for the open agent, as it is", () => {
+  const send = { text: SAID, id: null };
+  const hint = "Enter sends. Esc cancels.";
+  expect(plan(hear(EMPTY, SAID), AGENTS)).toEqual({ to: null, held: false, hint, send });
+  expect(plan(EMPTY, AGENTS)).toEqual({ to: null, held: false, hint: "", send: null });
+});
+
+test("a name that fits two agents sends nothing, to either or to the open agent", () => {
+  const unclear = plan(hear(EMPTY, "Birsh, drop the branch"), AGENTS);
+  expect(unclear).toMatchObject({ to: "birch or birth?", held: true, send: null });
+  expect(unclear.hint).toBe("Two agents fit this name. Change it.");
+});
+
+test("a command for a stopped agent sends nothing", () => {
+  const stopped = plan(hear(EMPTY, "cedar, drop the branch"), AGENTS);
+  expect(stopped).toMatchObject({ to: "cedar", held: true, send: null });
+  expect(stopped.hint).toBe("cedar does not run. Start it, or change the name.");
+});
+
+test("the owner can give a text with a name to the open agent, whole", () => {
+  for (const said of ["ash, run the tests", "Birsh, go on", "cedar, go on"]) {
+    const direct = plan(hear(EMPTY, said), AGENTS, true);
+    expect(direct).toMatchObject({ to: null, held: false, send: { text: said, id: null } });
+  }
 });
