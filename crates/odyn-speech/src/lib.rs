@@ -4,9 +4,13 @@
 use odyn_core::speech::{SpeechEngine, SpeechError};
 use std::path::{Path, PathBuf};
 use std::sync::Once;
+use std::time::Duration;
 use transcribe_cpp::{Error, Model, RunOptions, Session};
 
 static QUIET: Once = Once::new();
+/// A model with a limit gets at most this much sound at once. Moonshine stops at 180
+/// tokens, near 40 s of speech, and reports nothing: 30 s keeps clear of that.
+const WHOLE: Duration = Duration::from_secs(30);
 
 /// A model file, and the model in memory while it is loaded.
 #[derive(Debug)]
@@ -67,6 +71,13 @@ impl SpeechEngine for TranscribeCpp {
 
     fn unload(&mut self) {
         self.session = None;
+    }
+
+    // The model says how much sound it takes. 0 is no limit, as for Parakeet.
+    fn longest(&self) -> Option<Duration> {
+        let limit = self.session.as_ref()?.limits().ok()?.effective_max_audio_ms;
+        let limit = Duration::from_millis(u64::try_from(limit).ok()?);
+        (!limit.is_zero()).then(|| WHOLE.min(limit))
     }
 }
 
