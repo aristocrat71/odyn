@@ -9,7 +9,7 @@ use std::env::var_os;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// The two models of the trial, as files in Odyn's `models` folder.
 const MODELS: [&str; 2] = [
@@ -66,21 +66,25 @@ fn chosen() -> Vec<PathBuf> {
     paths.into_iter().filter(|path| path.is_file()).collect()
 }
 
-fn megabytes(program: &str, arguments: &[&str], after: &str, unit: f64) -> Option<f64> {
-    let pid = std::process::id().to_string();
-    let out = Command::new(program).args(arguments).arg(pid).output();
-    let text = String::from_utf8_lossy(&out.ok()?.stdout).into_owned();
+/// The first number that this program prints after this text.
+fn number(program: &str, arguments: &[&str], after: &str) -> Option<f64> {
+    let out = Command::new(program).args(arguments).output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
     let number = text.split_once(after)?.1.split_whitespace().next()?;
-    Some(number.parse::<f64>().ok()? * unit / 1_048_576.0)
+    number.trim_end_matches('.').parse().ok()
 }
 
-/// What this process holds now, in MB: resident (`ps`) and, on macOS, its footprint, which
-/// also counts Metal's memory and is what Activity Monitor shows. 0 where the tool is not.
-fn memory() -> [f64; 2] {
-    let resident = megabytes("ps", &["-o", "rss=", "-p"], "", 1024.0);
-    let options = ["-f", "bytes", "--noCategories", "-p"];
-    let footprint = megabytes("footprint", &options, "phys_footprint:", 1.0);
-    [resident.unwrap_or(0.0), footprint.unwrap_or(0.0)]
+/// In MB: what this process holds (resident, and its macOS footprint), and what the whole
+/// Mac has wired, because Metal keeps the weights there. 0 where the tool is not.
+fn memory() -> [f64; 3] {
+    let (pid, mb) = (std::process::id().to_string(), 1_048_576.0);
+    let resident = number("ps", &["-o", "rss=", "-p", &pid], "").map(|kb| kb / 1024.0);
+    let options = ["-f", "bytes", "--noCategories", "-p", &pid];
+    let footprint = number("footprint", &options, "phys_footprint:").map(|bytes| bytes / mb);
+    let page = number("vm_stat", &[], "page size of");
+    let wired = number("vm_stat", &[], "Pages wired down:").zip(page);
+    let wired = wired.map(|(pages, size)| pages * size / mb);
+    [resident, footprint, wired].map(|found| found.unwrap_or(0.0))
 }
 
 fn seconds(work: impl FnOnce()) -> f64 {
@@ -152,13 +156,22 @@ fn measure(model: &Path, files: &[PathBuf]) -> f64 {
     let first = engine.transcribe_file(&files[0]).unwrap();
     engine.unload();
     assert!(!engine.is_loaded());
+    // The system takes the memory back about 2 s after the unload. The comparison waits.
+    let wait = var_os("ODYN_SPEECH_STATS").map_or(0, |_| 3);
+    std::thread::sleep(Duration::from_secs(wait));
     let unloaded = memory();
     let again = seconds(|| engine.load().unwrap());
     assert_eq!(engine.transcribe_file(&files[0]).unwrap(), first);
 
-    writeln!(report, "Load again in the same process: {again:.2} s").unwrap();
+    let line = format!("{again:.2} s, {wait} s after the unload");
+    writeln!(report, "Load again in the same process: {line}").unwrap();
     writeln!(stats, "load {stem} {load:.3} {again:.3}").unwrap();
-    for (kind, name) in ["Resident memory", "Memory footprint"].iter().enumerate() {
+    let kinds = [
+        "Resident memory",
+        "Memory footprint",
+        "Wired in the whole machine",
+    ];
+    for (kind, name) in kinds.iter().enumerate() {
         let [b, l, u, n] = [before, loaded, used, unloaded].map(|at| at[kind]);
         let line = format!("{b:.0} before the load, {l:.0} loaded, {u:.0} after the set");
         writeln!(report, "{name}, MB: {line}, {n:.0} unloaded").unwrap();

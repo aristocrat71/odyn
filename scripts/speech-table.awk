@@ -21,9 +21,10 @@ function both(label, key, place, unit) {
   row(label, at(A " " key, place) unit, at(B " " key, place) unit)
 }
 
-function four(m, kind) {
-  return at(m " " kind " 3", 0.5) ", " at(m " " kind " 4", 0.5) ", " \
-    at(m " " kind " 5", 0.5) ", " at(m " " kind " 6", 0.5)
+function four(m, kind,    i, text) {
+  for (i = 3; i <= 6; i++)
+    if ((m " " kind " " i) in all) text = text (text == "" ? "" : ", ") at(m " " kind " " i, 0.5)
+  return text
 }
 
 function rate(m) {
@@ -47,6 +48,8 @@ $1 == "load" {
   add($2 " again", $4)
 }
 $1 ~ /^memory/ { for (i = 3; i <= 6; i++) add($2 " " $1 " " i, $i) }
+# What the whole machine has wired, as the rise since before the load.
+$1 == "memory2" { for (i = 4; i <= 5; i++) add($2 " wired " i, $i - $3) }
 $1 == "peak" { add($2 " resident", $3); add($2 " footprint", $4) }
 
 END {
@@ -57,13 +60,15 @@ END {
   row("Load: first of a new build", opening[A], opening[B])
   both("Load: later runs, median", "load", 0.5, " s")
   both("Load: later runs, worst", "load", 1, " s")
-  both("Load again in the same process, median", "again", 0.5, " s")
+  both("Load again in the same process, 3 s after the unload, median", "again", 0.5, " s")
   both("Time to transcript: median", "time", 0.5, " s")
   both("Time to transcript: worst", "time", 1, " s")
   both("Time to transcript: first recording after a load, median", "opening", 0.5, " s")
   row("Times as fast as the sound", sprintf("%.0f", heard[A] / spent[A]), sprintf("%.0f", heard[B] / spent[B]))
   row("Footprint in MB: before load, loaded, after the set, unloaded", four(A, "memory1"), four(B, "memory1"))
   row("Resident in MB: before load, loaded, after the set, unloaded", four(A, "memory0"), four(B, "memory0"))
+  row("Wired in the whole machine in MB, more than before load: loaded, after the set", \
+    four(A, "wired"), four(B, "wired"))
   both("Highest footprint of the process, median", "footprint", 0.5, " MB")
   both("Highest resident memory of the process, median", "resident", 0.5, " MB")
   printf "\nThe wrong words were %s in every run.\n\n", changed ? "not the same" : "the same"
