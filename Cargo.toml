@@ -1,5 +1,5 @@
 [workspace]
-members = ["src-tauri", "crates/odyn-core", "crates/odyn-cli"]
+members = ["src-tauri", "crates/odyn-core", "crates/odyn-cli", "crates/odyn-speech"]
 resolver = "3"
 
 [profile.release]
