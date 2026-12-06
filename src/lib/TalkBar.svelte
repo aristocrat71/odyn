@@ -10,8 +10,12 @@
     onkey: (bytes: string) => void;
     /** A shortcut of Odyn that also works from here, such as ⌃Tab. */
     onodyn: (action: OdynAction) => void;
+    /** True while the microphone records. */
+    live: boolean;
+    /** The talk button is pressed, or let go. */
+    ontalk: (on: boolean) => void;
   };
-  let { platform, onsend, onkey, onodyn }: Props = $props();
+  let { platform, onsend, onkey, onodyn, live, ontalk }: Props = $props();
 
   let text = $state("");
   let input: HTMLTextAreaElement;
@@ -55,8 +59,8 @@
   }
 </script>
 
-<!-- The talk bar of the mock, for typing only. Voice comes in M3. -->
-<div id="talk">
+<!-- The talk bar of the mock. While the microphone records, it shows the mock's live state. -->
+<div id="talk" class:live>
   <textarea
     id="cmd"
     rows="1"
@@ -69,14 +73,20 @@
     {onkeydown}
     {onpaste}
   ></textarea>
+  <div id="wave" aria-hidden="true">
+    <span class="bars"><i></i><i></i><i></i><i></i><i></i></span>
+    <span>Listening. Release to finish.</span>
+  </div>
   <span id="hint">{text.trim() ? "Enter sends. Esc cancels." : ""}</span>
   <button
     id="mic"
     type="button"
     tabindex="-1"
     aria-label="Hold to talk"
-    aria-disabled="true"
     onmousedown={(event) => event.preventDefault()}
+    onpointerdown={() => ontalk(true)}
+    onpointerup={() => ontalk(false)}
+    onpointerleave={() => ontalk(false)}
   >
     <svg viewBox="0 0 16 16" aria-hidden="true">
       <rect x="6" y="1.5" width="4" height="8" rx="2" />
@@ -101,6 +111,55 @@
   #talk:focus-within {
     border-color: var(--accent);
     box-shadow: 0 0 0 1px var(--accent);
+  }
+  #talk.live {
+    border-color: var(--live);
+    box-shadow: 0 0 0 1px var(--live);
+  }
+  #wave {
+    display: none;
+    flex: 1;
+    align-items: center;
+    gap: 10px;
+    min-height: 46px;
+    color: var(--live);
+  }
+  .live #wave {
+    display: flex;
+  }
+  .live #cmd,
+  .live #hint {
+    display: none;
+  }
+  .bars {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    height: 18px;
+  }
+  .bars i {
+    width: 3px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--live);
+    animation: bar 0.6s ease-in-out infinite alternate;
+  }
+  .bars i:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+  .bars i:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+  .bars i:nth-child(4) {
+    animation-delay: 0.1s;
+  }
+  .bars i:nth-child(5) {
+    animation-delay: 0.25s;
+  }
+  @keyframes bar {
+    to {
+      height: 18px;
+    }
   }
   #cmd {
     flex: 1;
@@ -138,6 +197,10 @@
     background: var(--ink);
     color: var(--bg);
     font-weight: 600;
+  }
+  .live #mic {
+    background: var(--live);
+    color: #fff;
   }
   #mic svg {
     width: 15px;

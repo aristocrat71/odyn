@@ -12,6 +12,7 @@
   import Wall from "$lib/Wall.svelte";
   import { agentOf, glyph, startLabel, statusLabel, type Agent } from "$lib/agents";
   import { nextWaiting, waitingList } from "$lib/attention";
+  import * as mic from "$lib/mic";
   import * as store from "$lib/projects";
   import Terminal from "$lib/terminal/Terminal.svelte";
   import { begin, step, target, touch, type Cycle } from "$lib/mru";
@@ -52,6 +53,12 @@
   let editing = $state<{ kind: "project" | "agent"; id: string; anchor: HTMLElement } | null>(null);
   /** The panel that shows under the tab bar: the shortcuts, or the agents that wait. */
   let panel = $state<"help" | "waiting" | null>(null);
+  /** True while the talk key or the talk button is held, and the microphone records. */
+  let listening = $state(false);
+  /** The microphone of the hold that runs now. It is open when this is done. */
+  let opening: Promise<void> | null = null;
+  /** What the last hold gave: a recording to play, or the reason why there is none. */
+  let heard = $state<{ sentence: string; play: boolean } | null>(null);
   /** True after the owner asked to remove a project that has agents. */
   let confirming = $state(false);
   /** The agents that were open, the last one first. ⌃Tab walks through them. */
@@ -334,6 +341,36 @@
     panes[open.id]?.scrollToBottom();
   }
 
+  /** The talk key or button goes down or up. The app records in between. */
+  function listen(on: boolean) {
+    if (on === listening || (on && !running)) return;
+    listening = on;
+    const failed = (error: unknown) => {
+      listening = false;
+      heard = { sentence: String(error), play: false };
+    };
+    if (on) {
+      heard = null;
+      opening = mic.start();
+      return void opening.catch(failed);
+    }
+    // A fast release waits until the microphone is open, so the app can count it as a tap.
+    const saved = opening?.then(mic.stop).then((take) => {
+      if (take.kind !== "saved") return;
+      heard = { sentence: `Recorded ${take.seconds.toFixed(1)} seconds.`, play: true };
+    });
+    void saved?.catch(failed);
+  }
+
+  // The recording ends when its agent stops or leaves the screen.
+  $effect(() => {
+    if (!running) listen(false);
+  });
+
+  function playRecording() {
+    mic.play().catch((error) => (heard = { sentence: String(error), play: false }));
+  }
+
   // Keys pressed outside the talk bar. On the wall no agent is open, so no key goes to one.
   function onkeydown(event: KeyboardEvent) {
     // The release of ⌃ can go to another window. The next key without ⌃ ends the walk.
@@ -357,6 +394,7 @@
     event.preventDefault();
     if (action === "focus-talk") talk?.focus();
     else if (action === "copy") pane.copySelection();
+    else if (action === "talk") listen(!event.repeat || listening);
     else if (typeof action === "object") sendKeys(action.send);
   }
 
@@ -370,6 +408,7 @@
 
   function onkeyup(event: KeyboardEvent) {
     if (event.key === "Control") endCycle();
+    if (event.key === " ") listen(false);
   }
 
   // A click must not leave the focus on a button: Enter or Space would press it again.
@@ -417,7 +456,13 @@
   });
 </script>
 
-<svelte:window {onkeydown} {onkeydowncapture} {onkeyup} {onmousedown} onblur={endCycle} />
+<svelte:window
+  {onkeydown}
+  {onkeydowncapture}
+  {onkeyup}
+  {onmousedown}
+  onblur={() => (endCycle(), listen(false))}
+/>
 
 <!-- The layout of the mock. -->
 <div class="app">
@@ -452,6 +497,13 @@
         {#if unsaved.unreadable}
           <button class="btn" onclick={setAside}>Set the file aside</button>
         {/if}
+      </div>
+    {/if}
+    {#if heard}
+      <div class="note" role={heard.play ? "status" : "alert"}>
+        <p>{heard.sentence}</p>
+        {#if heard.play}<button class="btn" onclick={playRecording}>Play</button>{/if}
+        <button class="btn" onclick={() => (heard = null)}>Close</button>
       </div>
     {/if}
     {#if open}
@@ -517,7 +569,15 @@
     </Wall>
   </main>
   <div id="dock" hidden={!running}>
-    <TalkBar bind:this={talk} {platform} onsend={sendCommand} onkey={sendKeys} onodyn={odyn} />
+    <TalkBar
+      bind:this={talk}
+      {platform}
+      onsend={sendCommand}
+      onkey={sendKeys}
+      onodyn={odyn}
+      live={listening}
+      ontalk={listen}
+    />
   </div>
   {#if panel === "help"}<HelpPanel {platform} onclose={() => (panel = null)} />{/if}
   {#if listed}
