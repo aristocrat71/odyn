@@ -35,10 +35,10 @@ export const SOUNDS: Record<string, string[]> = {
 };
 
 /** A word as it is compared: lower case, letters and digits only. */
-const plain = (word: string) => word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+export const plain = (word: string) => word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
 /** True when a pause follows the word: "birch," or "birch." or "birch:". */
-const paused = (word: string) => /[,.:;!?…–—-]$/.test(word);
+export const paused = (word: string) => /[,.:;!?…–—-]$/.test(word);
 
 /** How many letters of a name may be wrong: none in a name of 3, one up to 6, then two. */
 export const allowed = (name: string) => (name.length <= 3 ? 0 : name.length <= 6 ? 1 : 2);
@@ -70,6 +70,18 @@ function miss(said: string, name: string, pause: boolean, after: string | null):
   if (said[0] !== name[0]) return null;
   const far = Math.min(...forms.map((form) => distance(form, name)));
   return far <= allowed(name) ? far + 1 : null;
+}
+
+/** Those of `among` whose name the said words are, as a whole. More than one: equally near. */
+export function fits<T extends { name: string }>(said: string, among: T[]): T[] {
+  let best = { far: Infinity, found: [] as T[] };
+  for (const one of among) {
+    const far = miss(plain(said), plain(one.name), true, null);
+    if (far === null || far > best.far) continue;
+    if (far < best.far) best = { far, found: [] };
+    best.found.push(one);
+  }
+  return best.found;
 }
 
 /** Finds the agent that the text names in its first words, and the command that is left. */
