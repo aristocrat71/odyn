@@ -15,6 +15,7 @@ pub mod pty;
 pub mod registry;
 pub mod session;
 pub mod socket;
+pub mod speech;
 pub mod status;
 pub mod statusline;
 pub mod store;
