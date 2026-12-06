@@ -39,7 +39,7 @@ test("arrows follow the program's application cursor mode", () => {
 });
 
 test("other keys do nothing", () => {
-  const others = ["a", "0", " ", "Backspace", "ArrowLeft", "ArrowRight", "F1", "Shift", "Control"];
+  const others = ["a", "0", "Backspace", "ArrowLeft", "ArrowRight", "F1", "Shift", "Control"];
   for (const name of others) expect(pane(name)).toBeNull();
   expect(pane("Enter", shift)).toBeNull();
   expect(pane("Escape", shift)).toBeNull();

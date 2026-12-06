@@ -32,6 +32,7 @@ const option = (letter: string, sign: string, platform: Platform) =>
 type Goes = "odyn" | "session" | "bar" | "nowhere";
 function goes(route: Route): Goes | "copy" {
   if (route === null) return "nowhere";
+  if (route === "talk") return "odyn";
   if (typeof route === "string") return route === "copy" ? "copy" : "bar";
   return "odyn" in route ? "odyn" : "session";
 }
@@ -39,8 +40,8 @@ function goes(route: Route): Goes | "copy" {
 type Row = [string, (platform: Platform) => CodedKey, pane: Goes, talk: Goes, wall: Goes];
 const digits = [..."123456789"];
 const ROWS: Row[] = [
-  // Hold Space is talk, in M3. Until then Space goes nowhere, and types a space in the bar.
-  ["Space", () => key(" ", "Space"), "nowhere", "nowhere", "nowhere"],
+  // Hold Space is talk. In the bar the key is left to the text field, and types a space.
+  ["Space", () => key(" ", "Space"), "odyn", "nowhere", "nowhere"],
   ["/", () => key("/", "Slash"), "bar", "nowhere", "nowhere"],
   ...digits.map((d): Row => [`⌘${d}`, (p) => key(d, `Digit${d}`, main(p)), "odyn", "odyn", "odyn"]),
   ["⌃Tab", () => key("Tab", "Tab", ctrl), "odyn", "odyn", "odyn"],
@@ -159,6 +160,23 @@ test("on the wall no key goes to a session, and Odyn's keys never do", () => {
           expect(goes(routeKey(pressed, platform, place))).not.toBe("session");
         }
       }
+    }
+  }
+});
+
+test("Space is talk with an agent open, a space in the talk bar, and nothing on the wall", () => {
+  const [pane, talk, wall] = PLACES;
+  for (const platform of PLATFORMS) {
+    expect(routeKey(key(" ", "Space"), platform, pane)).toBe("talk");
+    expect(routeKey(key(" ", "Space", shift), platform, pane)).toBe("talk");
+    expect(routeKey(key(" ", "Space"), platform, { at: "pane", appCursor: true })).toBe("talk");
+    // Null leaves the key to the text field, or to nobody.
+    expect(routeKey(key(" ", "Space"), platform, talk)).toBeNull();
+    expect(routeKey(key(" ", "Space"), platform, { at: "talk", hasSelection: true })).toBeNull();
+    expect(routeKey(key(" ", "Space"), platform, wall)).toBeNull();
+    // With Ctrl, Alt or ⌘ it is another key, and no talk.
+    for (const mods of [ctrl, alt, { metaKey: true }]) {
+      expect(routeKey(key(" ", "Space", mods), platform, pane)).toBeNull();
     }
   }
 });
