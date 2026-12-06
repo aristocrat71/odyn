@@ -1,6 +1,8 @@
 //! The speech engine: sound in, text out. The app knows only this trait, so the model
 //! behind it can change. Nothing here names a model or a runtime.
 
+pub mod wer;
+
 use crate::audio::{SPEECH_RATE, wav};
 use std::fmt;
 use std::path::{Path, PathBuf};
