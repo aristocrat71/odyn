@@ -1,6 +1,7 @@
 mod attention;
 mod folder;
 mod hooks;
+mod mic;
 mod notify;
 mod project;
 mod pty;
@@ -18,11 +19,15 @@ pub fn run() {
         .setup(|app| {
             app.manage(store::open(app)?);
             app.manage(hooks::install(app));
+            app.manage(mic::Mic::default());
             notify::listen(app);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             folder::pick_folder,
+            mic::mic_start,
+            mic::mic_stop,
+            mic::mic_play,
             project::project_add,
             project::project_list,
             project::project_rename,
