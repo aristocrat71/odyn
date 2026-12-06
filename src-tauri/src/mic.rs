@@ -36,6 +36,13 @@ struct Recording {
 #[derive(Default)]
 pub struct Mic(Mutex<Option<Recording>>);
 
+impl Mic {
+    /// True while the talk key is held and the microphone records.
+    pub fn is_open(&self) -> bool {
+        locked(&self.0).is_some()
+    }
+}
+
 /// What a hold of the talk key gave.
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
@@ -52,7 +59,7 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// Opens the microphone and records until `mic_stop`.
 #[tauri::command(async)]
-pub fn mic_start(mic: State<Mic>) -> Result<(), String> {
+pub fn mic_start(app: AppHandle, mic: State<Mic>) -> Result<(), String> {
     let since = Instant::now();
     let mut current = locked(&mic.0);
     if current.is_some() {
@@ -68,6 +75,7 @@ pub fn mic_start(mic: State<Mic>) -> Result<(), String> {
         take,
         since,
     });
+    speech::warm(&app);
     Ok(())
 }
 

@@ -24,6 +24,7 @@ pub fn run() {
             app.manage(hooks::install(app));
             app.manage(mic::Mic::default());
             app.manage(speech::voice());
+            speech::rest_when_idle(app.handle());
             app.manage(hotkey::take(app.handle()));
             notify::listen(app);
             Ok(())
