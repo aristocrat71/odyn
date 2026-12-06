@@ -6,7 +6,6 @@
 
   let panel: HTMLElement;
   const mac = $derived(platform === "mac");
-  // The things to say are not listed until Odyn knows them.
   const rows = $derived([
     ["Hold Space", "Talk to the open agent"],
     // Not in the mock: the talk hotkey, when Odyn holds one.
@@ -18,6 +17,15 @@
     ["Esc", "Goes to the open agent: interrupt, close a menu"],
     [mac ? "⌥T, ⌥W" : "Alt+T, Alt+W", "New agent, close agent"],
   ]);
+  // Not in the mock. A command for Odyn is the whole text: one more word, and it is for the agent.
+  const say = [
+    ["birch, run the tests", "Send a command to another agent of the project"],
+    ["new session", "Start a new agent"],
+    ["stop session, stop birch", "Close the open agent, or the one you name"],
+    ["open cedar", "Open an agent of the project"],
+    ["switch to odyn", "Switch to the project you name"],
+    ["next waiting", "Go to the next agent that waits on you"],
+  ];
 
   // A press outside the panel closes it, as in the mock. The "?" button closes it itself.
   function onmousedown(event: MouseEvent) {
@@ -37,6 +45,14 @@
       <dd>{does}</dd>
     {/each}
   </dl>
+  <h2>Say or type</h2>
+  <dl>
+    {#each say as [words, does] (words)}
+      <dt>{words}</dt>
+      <dd>{does}</dd>
+    {/each}
+  </dl>
+  <p>The bar shows what Odyn will do. Enter does it. A click on the label sends the text instead.</p>
 </div>
 
 <style>
@@ -57,6 +73,13 @@
   h2 {
     margin: 0 0 8px;
     font-size: 13px;
+  }
+  dl + h2 {
+    margin-top: 14px;
+  }
+  p {
+    margin: 10px 0 0;
+    color: var(--dim);
   }
   dl {
     display: grid;
