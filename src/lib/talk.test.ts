@@ -1,7 +1,7 @@
 // @ts-expect-error bun has the test runner built in, and its types are not installed
 import { expect, test } from "bun:test";
 import type { Named } from "./route";
-import { command, EMPTY, hear, plan, type Draft } from "./talk";
+import { command, EMPTY, hear, plan, type Act, type Around, type Draft } from "./talk";
 
 const SAID = "rerun the failing tests";
 /** The owner changes the text of the bar, as the text field does. */
@@ -106,5 +106,68 @@ test("the owner can give a text with a name to the open agent, whole", () => {
   for (const said of ["ash, run the tests", "Birsh, go on", "cedar, go on"]) {
     const direct = plan(hear(EMPTY, said), AGENTS, true);
     expect(direct).toMatchObject({ to: null, held: false, send: { text: said, id: null } });
+  }
+});
+
+const AROUND: Around = {
+  projects: [
+    { id: "p1", name: "website" },
+    { id: "p2", name: "odyn" },
+  ],
+  open: { id: "1", name: "ash" },
+};
+const does = (said: string, around = AROUND) => plan(hear(EMPTY, said), AGENTS, false, around);
+
+test("a command for Odyn shows what Odyn does, and Enter sends nothing to an agent", () => {
+  expect(does("Odin, stop birch.")).toEqual({
+    to: "stop birch",
+    held: false,
+    hint: "Enter closes birch. Esc cancels.",
+    send: null,
+    odyn: true,
+    act: { close: "2" },
+  });
+  const acts: [string, string, Act][] = [
+    ["new session", "new agent", "new-agent"],
+    ["next waiting", "next waiting", "next-waiting"],
+    ["stop session", "stop ash", "close-agent"],
+    ["open cedar", "open cedar", { open: "4" }],
+    ["switch to odyn", "project odyn", { project: 1 }],
+  ];
+  for (const [said, to, act] of acts) {
+    expect([said, does(said)]).toEqual([said, expect.objectContaining({ to, act, send: null })]);
+  }
+});
+
+test("the keys and a spoken command name the same actions", () => {
+  expect(does("new agent").act).toBe("new-agent");
+  expect(does("stop this agent").act).toBe("close-agent");
+  expect(does("go to the next waiting one").act).toBe("next-waiting");
+});
+
+test("a command for Odyn that fits two names does nothing", () => {
+  const unclear = does("stop birsh");
+  expect(unclear).toMatchObject({ to: "birch or birth?", held: true, send: null, odyn: true });
+  expect(unclear.act).toBeUndefined();
+  expect(does("stop session", { ...AROUND, open: null })).toMatchObject({ held: true });
+});
+
+test("the command follows the text when the owner edits it", () => {
+  const heard = hear(EMPTY, "stop birch");
+  expect(plan(heard, AGENTS, false, AROUND).act).toEqual({ close: "2" });
+  const edited = plan(typed(heard, "stop birch from logging"), AGENTS, false, AROUND);
+  expect(edited).toMatchObject({ to: null, send: { text: "stop birch from logging", id: null } });
+  expect(edited.odyn).toBeUndefined();
+  expect(plan(typed(heard, "birch, stop"), AGENTS, false, AROUND).send).toEqual({
+    text: "stop",
+    id: "2",
+  });
+});
+
+test("the owner can give a command for Odyn to the open agent, whole", () => {
+  for (const said of ["stop birch", "new session", "open cedar", "switch to odyn"]) {
+    const direct = plan(hear(EMPTY, said), AGENTS, true, AROUND);
+    expect(direct).toMatchObject({ to: null, send: { text: said, id: null } });
+    expect(direct.act).toBeUndefined();
   }
 });
