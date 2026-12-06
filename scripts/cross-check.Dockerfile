@@ -11,6 +11,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 RUN rustup component add clippy rustfmt && rustup target add x86_64-pc-windows-msvc
 ENV CC_x86_64_pc_windows_msvc=clang
+# The speech library must not tune itself to the CPU of the container: on ARM that
+# does not compile with this GCC.
+ENV TRANSCRIBE_CMAKE_ARGS=-DGGML_NATIVE=OFF
 
 ARG BUN_VERSION
 ENV BUN_INSTALL=/usr/local
