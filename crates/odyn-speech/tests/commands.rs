@@ -8,10 +8,14 @@ use odyn_speech::TranscribeCpp;
 use std::env::var_os;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::Instant;
 
-/// The model in Odyn's `models` folder. ODYN_SPEECH_MODEL names another GGUF file.
-const MODEL: &str = "moonshine-streaming-medium-Q8_0.gguf";
+/// The two models of the trial, as files in Odyn's `models` folder.
+const MODELS: [&str; 2] = [
+    "moonshine-streaming-medium-Q8_0.gguf",
+    "parakeet-tdt-0.6b-v3-Q8_0.gguf",
+];
 /// Above this, the engine is broken, not only inexact. The real number is in the report.
 const CEILING: f64 = 0.5;
 
@@ -52,64 +56,95 @@ fn fixtures() -> Vec<PathBuf> {
     }
 }
 
-#[test]
-fn the_spoken_commands_come_back_as_text() {
-    let chosen = var_os("ODYN_SPEECH_MODEL").map(PathBuf::from);
-    let model = chosen.or_else(|| Some(models()?.join(MODEL)));
-    let Some(model) = model.filter(|path| path.is_file()) else {
-        eprintln!("SKIPPED: no speech model. Run scripts/fetch-model.sh.");
-        return;
-    };
-    let files = fixtures();
-    if files.is_empty() {
-        eprintln!("SKIPPED: no recordings. Run scripts/speech-fixtures.sh.");
-        return;
-    }
-    let set = files[0].parent().unwrap().display().to_string();
+/// ODYN_SPEECH_MODEL is one GGUF file: a path, or a name in `models`. Without it, every
+/// model of the trial that is on this machine.
+fn chosen() -> Vec<PathBuf> {
+    let folder = models().unwrap_or_default();
+    let named = var_os("ODYN_SPEECH_MODEL").map(PathBuf::from);
+    let all = || MODELS.iter().map(|name| folder.join(name)).collect();
+    let paths: Vec<PathBuf> = named.map_or_else(all, |name| vec![folder.join(name)]);
+    paths.into_iter().filter(|path| path.is_file()).collect()
+}
 
-    let mut engine = TranscribeCpp::new(&model);
+fn megabytes(program: &str, arguments: &[&str], after: &str, unit: f64) -> Option<f64> {
+    let pid = std::process::id().to_string();
+    let out = Command::new(program).args(arguments).arg(pid).output();
+    let text = String::from_utf8_lossy(&out.ok()?.stdout).into_owned();
+    let number = text.split_once(after)?.1.split_whitespace().next()?;
+    Some(number.parse::<f64>().ok()? * unit / 1_048_576.0)
+}
+
+/// What this process holds now, in MB: resident (`ps`) and, on macOS, its footprint, which
+/// also counts Metal's memory and is what Activity Monitor shows. 0 where the tool is not.
+fn memory() -> [f64; 2] {
+    let resident = megabytes("ps", &["-o", "rss=", "-p"], "", 1024.0);
+    let options = ["-f", "bytes", "--noCategories", "-p"];
+    let footprint = megabytes("footprint", &options, "phys_footprint:", 1.0);
+    [resident.unwrap_or(0.0), footprint.unwrap_or(0.0)]
+}
+
+fn seconds(work: impl FnOnce()) -> f64 {
     let start = Instant::now();
-    engine.load().unwrap();
-    let load = start.elapsed().as_secs_f64();
+    work();
+    start.elapsed().as_secs_f64()
+}
+
+/// Transcribes the set with one model, writes the report, and gives the word error rate.
+/// ODYN_SPEECH_STATS names a file that gets one line of numbers for each load and recording.
+fn measure(model: &Path, files: &[PathBuf]) -> f64 {
+    let stem = model.file_stem().unwrap().to_string_lossy();
+    let set = files[0].parent().unwrap().display();
+    let mut engine = TranscribeCpp::new(model);
+    let before = memory();
+    let load = seconds(|| engine.load().unwrap());
+    let loaded = memory();
+    // scripts/speech-compare.sh sets this at build time, to measure a program that never ran.
+    let build = option_env!("ODYN_SPEECH_BUILD").unwrap_or("as cargo built it");
     let mut report = format!("Model: {}\nRecordings: {set}\n", model.display());
+    writeln!(report, "Build: {build}").unwrap();
     let backend = engine.backend().unwrap_or_default();
     writeln!(report, "Runs on: {backend}. Load: {load:.2} s\n").unwrap();
 
-    let (mut total, mut sound, mut spent) = (Errors::default(), 0.0, 0.0);
-    for file in &files {
+    let (mut total, mut sound, mut times) = (Errors::default(), 0.0, Vec::new());
+    let mut stats = String::new();
+    for file in files {
         let name = file.file_stem().unwrap().to_string_lossy();
         let said = std::fs::read_to_string(file.with_extension("txt"))
             .unwrap_or_else(|_| panic!("{name}.wav has no {name}.txt with what was said"));
         let samples = wav::read(file).unwrap().samples.len();
-        let start = Instant::now();
-        let heard = engine.transcribe_file(file).unwrap();
-        let took = start.elapsed().as_secs_f64();
+        let mut heard = String::new();
+        let took = seconds(|| heard = engine.transcribe_file(file).unwrap());
         let errors = compare(&said, &heard);
-        let seconds = samples as f64 / f64::from(SPEECH_RATE);
-        let rate = errors.rate() * 100.0;
+        let length = samples as f64 / f64::from(SPEECH_RATE);
+        let (wrong, words, rate) = (errors.wrong, errors.said, errors.rate() * 100.0);
         writeln!(report, "{name}  said:  {}\n    heard: {heard}", said.trim()).unwrap();
-        let (wrong, words) = (errors.wrong, errors.said);
         let line = format!("{wrong} of {words} words wrong ({rate:.0}%)");
         writeln!(
             report,
-            "    {line}, {seconds:.1} s of sound in {took:.2} s\n"
+            "    {line}, {length:.1} s of sound in {took:.2} s\n"
+        )
+        .unwrap();
+        writeln!(
+            stats,
+            "file {stem} {name} {wrong} {words} {length:.2} {took:.3}"
         )
         .unwrap();
         total = total + errors;
-        sound += seconds;
-        spent += took;
+        sound += length;
+        times.push(took);
     }
-    let rate = total.rate() * 100.0;
-    let (wrong, words, count) = (total.wrong, total.said, files.len() as f64);
+    let used = memory();
+    let (rate, wrong, words) = (total.rate() * 100.0, total.wrong, total.said);
+    let line = format!("{rate:.1}% ({wrong} of {words} words)");
+    writeln!(report, "Word error rate of the set: {line}").unwrap();
+    let spent: f64 = times.iter().sum();
+    times.sort_by(f64::total_cmp);
+    let (median, worst) = (times[times.len() / 2], times[times.len() - 1]);
+    let line = format!("median {median:.2} s, worst {worst:.2} s a recording");
+    let speed = sound / spent;
     writeln!(
         report,
-        "Word error rate of the set: {rate:.1}% ({wrong} of {words} words)"
-    )
-    .unwrap();
-    let each = spent / count;
-    writeln!(
-        report,
-        "Time: {each:.2} s a recording, {sound:.1} s of sound in {spent:.2} s"
+        "Time: {line}, {speed:.0} times as fast as the sound"
     )
     .unwrap();
 
@@ -117,12 +152,51 @@ fn the_spoken_commands_come_back_as_text() {
     let first = engine.transcribe_file(&files[0]).unwrap();
     engine.unload();
     assert!(!engine.is_loaded());
-    engine.load().unwrap();
+    let unloaded = memory();
+    let again = seconds(|| engine.load().unwrap());
     assert_eq!(engine.transcribe_file(&files[0]).unwrap(), first);
 
-    let stem = model.file_stem().unwrap().to_string_lossy();
+    writeln!(report, "Load again in the same process: {again:.2} s").unwrap();
+    writeln!(stats, "load {stem} {load:.3} {again:.3}").unwrap();
+    for (kind, name) in ["Resident memory", "Memory footprint"].iter().enumerate() {
+        let [b, l, u, n] = [before, loaded, used, unloaded].map(|at| at[kind]);
+        let line = format!("{b:.0} before the load, {l:.0} loaded, {u:.0} after the set");
+        writeln!(report, "{name}, MB: {line}, {n:.0} unloaded").unwrap();
+        writeln!(stats, "memory{kind} {stem} {b:.0} {l:.0} {u:.0} {n:.0}").unwrap();
+    }
+
     let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("speech-{stem}.txt"));
     std::fs::write(&path, &report).unwrap();
-    println!("{report}\nThis report is in {}", path.display());
-    assert!(total.rate() < CEILING, "word error rate {rate:.1}%");
+    println!("{report}\nThis report is in {}\n", path.display());
+    if let Some(path) = var_os("ODYN_SPEECH_STATS") {
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path);
+        std::io::Write::write_all(&mut file.unwrap(), stats.as_bytes()).unwrap();
+    }
+    total.rate()
+}
+
+#[test]
+fn the_spoken_commands_come_back_as_text() {
+    let models = chosen();
+    if models.is_empty() {
+        eprintln!("SKIPPED: no speech model. Run scripts/fetch-model.sh.");
+        return;
+    }
+    let files = fixtures();
+    if files.is_empty() {
+        eprintln!("SKIPPED: no recordings. Run scripts/speech-fixtures.sh.");
+        return;
+    }
+    for model in &models {
+        let rate = measure(model, &files);
+        let name = model.display();
+        assert!(
+            rate < CEILING,
+            "{name}: word error rate {:.1}%",
+            rate * 100.0
+        );
+    }
 }
