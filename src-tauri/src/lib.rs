@@ -1,6 +1,7 @@
 mod attention;
 mod folder;
 mod hooks;
+mod hotkey;
 mod mic;
 mod notify;
 mod project;
@@ -15,6 +16,7 @@ use tauri::{Manager, RunEvent, WindowEvent};
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
@@ -22,11 +24,14 @@ pub fn run() {
             app.manage(hooks::install(app));
             app.manage(mic::Mic::default());
             app.manage(speech::voice());
+            app.manage(hotkey::take(app.handle()));
             notify::listen(app);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             folder::pick_folder,
+            hotkey::hotkey_info,
+            hotkey::window_front,
             mic::mic_start,
             mic::mic_stop,
             project::project_add,
@@ -61,6 +66,7 @@ pub fn run() {
         .run(|app, event| {
             if let RunEvent::Exit = event {
                 app.state::<Registry>().stop_all();
+                hotkey::release(app);
             }
         });
 }
