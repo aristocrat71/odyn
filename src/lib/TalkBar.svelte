@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import type { Named } from "$lib/route";
-  import { hear as heardInto, plan } from "$lib/talk";
+  import { hear as heardInto, plan, type Act, type Around } from "$lib/talk";
   import { imagePasteKey, isImagePaste, routeKey } from "$lib/terminal/keys";
   import type { OdynAction, Platform } from "$lib/terminal/keys";
 
@@ -9,6 +9,10 @@
     platform: Platform;
     /** The agents of the open project. A command can name one of them. */
     agents: Named[];
+    /** The projects and the open agent. A command for Odyn can name them. */
+    around: Around;
+    /** The owner pressed Enter on a command for Odyn itself. */
+    ondo: (act: Act) => void;
     /** The owner pressed Enter: send the text as one command. `id` null: to the open agent. */
     onsend: (text: string, id: string | null) => void;
     /** A key that goes to the session even from here, as bytes. */
@@ -22,7 +26,8 @@
     /** The talk button is pressed, or let go. */
     ontalk: (on: boolean) => void;
   };
-  let { platform, agents, onsend, onkey, onodyn, live, busy, ontalk }: Props = $props();
+  let { platform, agents, around, ondo, onsend, onkey, onodyn, live, busy, ontalk }: Props =
+    $props();
 
   let text = $state("");
   /** The last transcript, to know whether the owner has changed it. */
@@ -30,7 +35,7 @@
   let input: HTMLTextAreaElement;
   /** True after the owner chose the open agent for a text that names another one. */
   let direct = $state(false);
-  const next = $derived(plan({ text, heard: null }, agents, direct));
+  const next = $derived(plan({ text, heard: null }, agents, direct, around));
   // That choice is for one text only.
   $effect(() => {
     if (!text.trim()) direct = false;
@@ -66,8 +71,9 @@
     if (typeof action === "object" && "odyn" in action) {
       onodyn(action.odyn);
     } else if (action === "submit") {
-      if (!next.send) return;
-      onsend(next.send.text, next.send.id);
+      if (next.act === undefined && !next.send) return;
+      if (next.act !== undefined) ondo(next.act);
+      else if (next.send) onsend(next.send.text, next.send.id);
       text = "";
     } else if (action === "clear") {
       text = "";
@@ -88,7 +94,8 @@
 <!-- The talk bar of the mock. While the microphone records, it shows the mock's live state. -->
 <div id="talk" class:live class:busy={busy && !live}>
   {#if next.to}
-    <!-- The "To" label of the mock's style sheet. A press gives the text to the open agent. -->
+    <!-- The "To" label of the mock's style sheet, also for what Odyn does itself. A press
+         gives the text to the open agent. -->
     <button
       id="to"
       type="button"
@@ -97,7 +104,7 @@
       title="Send it to the open agent instead"
       onclick={() => ((direct = true), input.focus())}
     >
-      <span class="lbl">To</span><b>{next.to}</b>
+      <span class="lbl">{next.odyn ? "Odyn" : "To"}</span><b>{next.to}</b>
     </button>
   {/if}
   <textarea

@@ -13,6 +13,7 @@
   import { agentOf, glyph, startLabel, statusLabel, type Agent } from "$lib/agents";
   import { nextWaiting, waitingList } from "$lib/attention";
   import * as hotkey from "$lib/hotkey";
+  import type { Act } from "$lib/talk";
   import * as mic from "$lib/mic";
   import * as store from "$lib/projects";
   import Terminal from "$lib/terminal/Terminal.svelte";
@@ -146,6 +147,13 @@
     if ("cycle" in action) return cycleAgents(action.cycle);
     const wanted = projects[action.project];
     if (wanted) show(wanted.id);
+  }
+
+  /** A command for Odyn from the talk bar. It does what the keys and the buttons do. */
+  function act(action: Act) {
+    if (typeof action === "object" && "open" in action) return openAgent(action.open);
+    if (typeof action === "object" && "close" in action) return close(action.close);
+    odyn(action);
   }
 
   /** Asks for a folder and opens it as a project. False when no project was added. */
@@ -609,6 +617,8 @@
       bind:this={talk}
       {platform}
       agents={here}
+      around={{ projects, open: open ?? null }}
+      ondo={act}
       onsend={sendCommand}
       onkey={sendKeys}
       onodyn={odyn}
