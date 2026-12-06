@@ -81,8 +81,8 @@ pub fn decode(bytes: &[u8]) -> io::Result<Sound> {
             }
             b"data" => {
                 let rate = rate.ok_or_else(|| invalid("no format before the samples"))?;
-                let pairs = body.chunks_exact(2);
-                let samples = pairs.map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+                let (pairs, _) = body.as_chunks::<2>();
+                let samples = pairs.iter().map(|pair| i16::from_le_bytes(*pair)).collect();
                 return Ok(Sound { rate, samples });
             }
             _ => {}
