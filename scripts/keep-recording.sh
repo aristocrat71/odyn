@@ -1,6 +1,7 @@
 #!/bin/sh
 # Keeps Odyn's last recording as spoken command N: keep-recording.sh N ["what you said"].
 # With no N it lists the 20 commands. The files go to tests/fixtures/commands, which git ignores.
+# Odyn saves a recording only while its config.json has "keep_recording": true.
 set -eu
 
 tests=$(cd "$(dirname "$0")/../crates/odyn-speech/tests" && pwd)
@@ -28,7 +29,11 @@ case "${1#0}" in *[!0-9]* | "") echo "Give the number of the command, 1 to 20." 
 name=$(printf '%02d' "${1#0}")
 said="${2:-$(sed -n "${1#0}p" "$tests/commands.txt")}"
 [ -n "$said" ] || { echo "commands.txt has no line $1. Give the text as well." >&2; exit 1; }
-[ -f "$last" ] || { echo "No recording at $last. Record one in Odyn first." >&2; exit 1; }
+[ -f "$last" ] || {
+  echo "No recording at $last. Odyn saves one only while config.json in its data folder" >&2
+  echo "has \"keep_recording\": true. Set that, then hold Space in Odyn and speak." >&2
+  exit 1
+}
 
 mkdir -p "$out"
 cp "$last" "$out/$name.wav"
