@@ -2,6 +2,7 @@
 //! saved as a WAV file. The microphone itself is opened in the app, not here.
 
 pub mod resample;
+pub mod split;
 pub mod wav;
 
 use std::time::Duration;
