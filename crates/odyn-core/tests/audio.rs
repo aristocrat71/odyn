@@ -121,6 +121,17 @@ fn a_sound_that_is_too_loud_is_cut_off_and_does_not_wrap() {
 }
 
 #[test]
+fn the_model_gets_the_samples_of_the_wav_file_from_memory() {
+    let mut take = Take::new(48_000, 1);
+    take.push(sine(440.0, 48_000, 0.5, 1.5));
+    let samples = take.samples();
+    assert_eq!(samples.len(), 8_000);
+    assert!(samples.iter().all(|sample| (-1.0..=1.0).contains(sample)));
+    let near = |(a, b): (&f32, &f32)| (a - b).abs() <= 0.5 / f32::from(i16::MAX);
+    assert!(samples.iter().zip(&floats(&take.speech())).all(near));
+}
+
+#[test]
 fn a_take_stops_at_its_longest_length() {
     let mut take = Take::new(1_000, 1);
     take.push(std::iter::repeat_n(0.1, 61_000));

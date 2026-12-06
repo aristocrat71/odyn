@@ -1,5 +1,5 @@
 //! What Odyn does with recorded sound: one channel at 16 kHz for the speech model,
-//! saved as a WAV file. The microphone itself is opened in the app, not here.
+//! kept in memory. The microphone itself is opened in the app, not here.
 
 pub mod resample;
 pub mod split;
@@ -57,10 +57,15 @@ impl Take {
         self.mono.iter().all(|sample| pcm(*sample) == 0)
     }
 
-    /// The recording for the speech model: 16-bit samples at 16 kHz.
-    pub fn speech(&self) -> Vec<i16> {
+    /// The recording for the speech model: one channel at 16 kHz, samples from -1 to 1.
+    pub fn samples(&self) -> Vec<f32> {
         let resampled = resample::resample(&self.mono, self.rate, SPEECH_RATE);
-        resampled.into_iter().map(pcm).collect()
+        resampled.into_iter().map(|s| s.clamp(-1.0, 1.0)).collect()
+    }
+
+    /// The same recording as 16-bit samples, for a WAV file.
+    pub fn speech(&self) -> Vec<i16> {
+        self.samples().into_iter().map(pcm).collect()
     }
 }
 
