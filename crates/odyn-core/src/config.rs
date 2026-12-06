@@ -1,6 +1,7 @@
 //! Odyn's configuration file: the few values that the owner changes by hand. Odyn reads
 //! it at each use, so a change needs no restart, and never writes it.
 
+use crate::hotkey;
 use serde::Deserialize;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -21,6 +22,9 @@ pub struct Config {
     pub speech_model: String,
     /// Keeps the last recording as a WAV file, to make test recordings. Off: none is saved.
     pub keep_recording: bool,
+    /// The keys to hold in any app to talk, such as "Alt+Shift+Space", or "off". Odyn
+    /// reads this value once, when it starts.
+    pub talk_hotkey: String,
 }
 
 impl Default for Config {
@@ -28,6 +32,7 @@ impl Default for Config {
         Self {
             speech_model: DEFAULT_MODEL.into(),
             keep_recording: false,
+            talk_hotkey: hotkey::DEFAULT.into(),
         }
     }
 }
@@ -49,6 +54,9 @@ impl Config {
         let mut config: Self = serde_json::from_str(&text).map_err(|e| wrong(e.to_string()))?;
         if config.speech_model.trim().is_empty() {
             config.speech_model = DEFAULT_MODEL.into();
+        }
+        if config.talk_hotkey.trim().is_empty() {
+            config.talk_hotkey = hotkey::DEFAULT.into();
         }
         Ok(config)
     }

@@ -1,6 +1,7 @@
 //! The configuration file: one value picks the speech model, and no file gives the defaults.
 
 use odyn_core::config::{Config, DEFAULT_MODEL, FILE};
+use odyn_core::hotkey::{self, Hotkey};
 use std::path::{Path, PathBuf};
 
 /// A new, empty data folder, with `text` as its configuration file if one is given.
@@ -22,6 +23,22 @@ fn with_no_file_the_defaults_hold() {
     assert_eq!(config.speech_model, DEFAULT_MODEL);
     assert!(!config.keep_recording);
     assert_eq!(config.model(&data), data.join("models").join(DEFAULT_MODEL));
+    assert_eq!(config.talk_hotkey, hotkey::DEFAULT);
+}
+
+#[test]
+fn one_value_names_the_talk_hotkey_and_an_empty_one_leaves_the_default() {
+    let data = data("hotkey", Some(r#"{ "talk_hotkey": "Ctrl+Alt+K" }"#));
+    let config = Config::read(&data).unwrap();
+    let hotkey = Hotkey::parse(&config.talk_hotkey).unwrap().unwrap();
+    assert_eq!(hotkey.accelerator(), "Control+Alt+K");
+    assert_eq!(config.speech_model, DEFAULT_MODEL);
+
+    std::fs::write(data.join(FILE), r#"{ "talk_hotkey": " " }"#).unwrap();
+    assert_eq!(Config::read(&data).unwrap().talk_hotkey, hotkey::DEFAULT);
+    std::fs::write(data.join(FILE), r#"{ "talk_hotkey": "off" }"#).unwrap();
+    let config = Config::read(&data).unwrap();
+    assert_eq!(Hotkey::parse(&config.talk_hotkey), Ok(None));
 }
 
 #[test]
