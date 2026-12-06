@@ -1,13 +1,16 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { command, hear as heardInto } from "$lib/talk";
+  import type { Named } from "$lib/route";
+  import { hear as heardInto, plan } from "$lib/talk";
   import { imagePasteKey, isImagePaste, routeKey } from "$lib/terminal/keys";
   import type { OdynAction, Platform } from "$lib/terminal/keys";
 
   type Props = {
     platform: Platform;
-    /** The owner pressed Enter: send the text as one command. */
-    onsend: (text: string) => void;
+    /** The agents of the open project. A command can name one of them. */
+    agents: Named[];
+    /** The owner pressed Enter: send the text as one command. `id` null: to the open agent. */
+    onsend: (text: string, id: string | null) => void;
     /** A key that goes to the session even from here, as bytes. */
     onkey: (bytes: string) => void;
     /** A shortcut of Odyn that also works from here, such as ⌃Tab. */
@@ -19,12 +22,19 @@
     /** The talk button is pressed, or let go. */
     ontalk: (on: boolean) => void;
   };
-  let { platform, onsend, onkey, onodyn, live, busy, ontalk }: Props = $props();
+  let { platform, agents, onsend, onkey, onodyn, live, busy, ontalk }: Props = $props();
 
   let text = $state("");
   /** The last transcript, to know whether the owner has changed it. */
   let heard: string | null = null;
   let input: HTMLTextAreaElement;
+  /** True after the owner chose the open agent for a text that names another one. */
+  let direct = $state(false);
+  const next = $derived(plan({ text, heard: null }, agents, direct));
+  // That choice is for one text only.
+  $effect(() => {
+    if (!text.trim()) direct = false;
+  });
 
   export function focus() {
     input.focus();
@@ -33,6 +43,7 @@
   /** Shows a transcript in the bar, ready to edit. Only the owner's Enter sends it. */
   export async function hear(transcript: string) {
     ({ text, heard } = heardInto({ text, heard }, transcript));
+    direct = false;
     // The field is hidden while Odyn listens, and takes the cursor only when it shows.
     await tick();
     input.focus();
@@ -55,9 +66,8 @@
     if (typeof action === "object" && "odyn" in action) {
       onodyn(action.odyn);
     } else if (action === "submit") {
-      const sent = command({ text, heard });
-      if (sent === null) return;
-      onsend(sent);
+      if (!next.send) return;
+      onsend(next.send.text, next.send.id);
       text = "";
     } else if (action === "clear") {
       text = "";
@@ -77,6 +87,19 @@
 
 <!-- The talk bar of the mock. While the microphone records, it shows the mock's live state. -->
 <div id="talk" class:live class:busy={busy && !live}>
+  {#if next.to}
+    <!-- The "To" label of the mock's style sheet. A press gives the text to the open agent. -->
+    <button
+      id="to"
+      type="button"
+      tabindex="-1"
+      class:held={next.held}
+      title="Send it to the open agent instead"
+      onclick={() => ((direct = true), input.focus())}
+    >
+      <span class="lbl">To</span><b>{next.to}</b>
+    </button>
+  {/if}
   <textarea
     id="cmd"
     rows="1"
@@ -93,7 +116,7 @@
     <span class="bars"><i></i><i></i><i></i><i></i><i></i></span>
     <span>{live ? "Listening. Release to finish." : "Transcribing."}</span>
   </div>
-  <span id="hint">{text.trim() ? "Enter sends. Esc cancels." : ""}</span>
+  <span id="hint" class:held={next.held}>{next.hint}</span>
   <button
     id="mic"
     type="button"
@@ -153,9 +176,31 @@
   }
   .live #cmd,
   .live #hint,
+  .live #to,
   .busy #cmd,
-  .busy #hint {
+  .busy #hint,
+  .busy #to {
     display: none;
+  }
+  #to {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 46px;
+    white-space: nowrap;
+  }
+  #to .lbl {
+    color: var(--dim);
+    font-size: 12px;
+  }
+  #to b {
+    font-size: 16px;
+    font-weight: 700;
+  }
+  .held b,
+  #hint.held {
+    color: var(--wait);
   }
   .bars {
     display: flex;

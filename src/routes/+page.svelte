@@ -345,10 +345,13 @@
     panes[open.id]?.scrollToBottom();
   }
 
-  function sendCommand(text: string) {
-    if (!open || !running) return;
-    live.get(open.id)?.session?.send(text);
-    panes[open.id]?.scrollToBottom();
+  /** Sends a command to the open agent, or to a named one of the open project. That one
+   * gets the text where it is: no other agent opens. */
+  function sendCommand(text: string, named: string | null) {
+    const to = named === null ? open : here.find((agent) => agent.id === named);
+    if (!open || !running || to?.status !== "running") return;
+    live.get(to.id)?.session?.send(text);
+    panes[to.id]?.scrollToBottom();
   }
 
   /** The talk key or button goes down or up. The app records in between, and then hears. */
@@ -605,6 +608,7 @@
     <TalkBar
       bind:this={talk}
       {platform}
+      agents={here}
       onsend={sendCommand}
       onkey={sendKeys}
       onodyn={odyn}
