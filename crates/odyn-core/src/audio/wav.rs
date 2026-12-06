@@ -35,3 +35,65 @@ pub fn write(path: &Path, samples: &[i16], rate: u32) -> io::Result<()> {
     }
     fs::write(path, encode(samples, rate))
 }
+
+/// One channel of 16-bit samples, as read from a WAV file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sound {
+    pub rate: u32,
+    pub samples: Vec<i16>,
+}
+
+impl Sound {
+    /// The samples from -1 to 1, as the speech models take them.
+    pub fn floats(&self) -> Vec<f32> {
+        floats(&self.samples)
+    }
+}
+
+/// 16-bit samples as numbers from -1 to 1.
+pub fn floats(samples: &[i16]) -> Vec<f32> {
+    let scale = f32::from(i16::MAX);
+    samples.iter().map(|s| f32::from(*s) / scale).collect()
+}
+
+fn invalid(what: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, what.to_string())
+}
+
+/// Reads the bytes of a WAV file. It takes only what Odyn writes: PCM, one channel, 16 bits.
+pub fn decode(bytes: &[u8]) -> io::Result<Sound> {
+    if bytes.len() < 12 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return Err(invalid("not a WAV file"));
+    }
+    let mut rate = None;
+    let mut rest = &bytes[12..];
+    // Other programs put more chunks than "fmt " and "data" into the file. They are skipped.
+    while rest.len() >= 8 {
+        let size = u32::from_le_bytes([rest[4], rest[5], rest[6], rest[7]]) as usize;
+        let body = &rest[8..rest.len().min(8 + size)];
+        match &rest[..4] {
+            b"fmt " if body.len() >= 16 => {
+                let field = |at: usize| u16::from_le_bytes([body[at], body[at + 1]]);
+                if (field(0), field(2), field(14)) != (1, 1, 16) {
+                    return Err(invalid("not PCM with one channel of 16 bits"));
+                }
+                rate = Some(u32::from_le_bytes([body[4], body[5], body[6], body[7]]));
+            }
+            b"data" => {
+                let rate = rate.ok_or_else(|| invalid("no format before the samples"))?;
+                let pairs = body.chunks_exact(2);
+                let samples = pairs.map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+                return Ok(Sound { rate, samples });
+            }
+            _ => {}
+        }
+        // A chunk with an odd size has one more byte after it.
+        rest = rest.get(8 + size + size % 2..).unwrap_or_default();
+    }
+    Err(invalid("no samples in the WAV file"))
+}
+
+/// Reads a WAV file.
+pub fn read(path: &Path) -> io::Result<Sound> {
+    decode(&fs::read(path)?)
+}
