@@ -1,11 +1,13 @@
 //! The speech engine: sound in, text out. The app knows only this trait, so the model
 //! behind it can change. Nothing here names a model or a runtime.
 
+pub mod voice;
 pub mod wer;
 
 use crate::audio::{SPEECH_RATE, wav};
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// Why the speech engine gave no text.
 #[derive(Debug, Clone, PartialEq)]
@@ -49,6 +51,11 @@ pub trait SpeechEngine: Send {
 
     /// Gives the model's memory back. `load` brings it again.
     fn unload(&mut self);
+
+    /// The longest sound that the loaded model hears whole. `None`: it has no limit.
+    fn longest(&self) -> Option<Duration> {
+        None
+    }
 
     /// The text of a WAV file as Odyn records it: one channel, 16 bits, 16 kHz.
     fn transcribe_file(&mut self, path: &Path) -> Result<String, SpeechError> {
