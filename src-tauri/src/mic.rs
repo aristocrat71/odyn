@@ -1,17 +1,19 @@
-//! The microphone. It is open only while the talk key is held. The sound stays in memory
-//! until the key is released, and then goes into one WAV file that the next one replaces.
+//! The microphone. It is open only while the talk key is held. The sound stays in memory,
+//! becomes text at the release, and is then dropped. No file is written unless asked for.
 
+use crate::speech;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, FromSample, Sample, SampleFormat, SizedSample, Stream, StreamConfig};
 use odyn_core::audio::{self, SPEECH_RATE, Take, wav};
+use odyn_core::config::Config;
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 use tauri::{AppHandle, Manager, State};
-use tauri_plugin_opener::OpenerExt;
 
-/// The last recording, in the app's cache folder. Only Odyn reads it, and it is sent nowhere.
+/// The last recording, in the app's cache folder: only with `keep_recording` in the
+/// configuration file, to make test recordings. It is sent nowhere.
 const FILE: &str = "recordings/last.wav";
 
 #[cfg(target_os = "macos")]
@@ -38,11 +40,10 @@ pub struct Mic(Mutex<Option<Recording>>);
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Heard {
-    /// The key was only tapped. Nothing was saved.
+    /// The key was only tapped. Nothing was heard.
     Tap,
-    Saved {
-        seconds: f64,
-    },
+    /// The words of the recording. The owner sees them before anything is sent.
+    Text { text: String },
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -70,7 +71,7 @@ pub fn mic_start(mic: State<Mic>) -> Result<(), String> {
     Ok(())
 }
 
-/// Closes the microphone, and saves what it heard unless the key was only tapped.
+/// Closes the microphone, and gives what it heard as text unless the key was only tapped.
 #[tauri::command(async)]
 pub fn mic_stop(app: AppHandle, mic: State<Mic>) -> Result<Heard, String> {
     let Some(recording) = locked(&mic.0).take() else {
@@ -89,21 +90,17 @@ pub fn mic_stop(app: AppHandle, mic: State<Mic>) -> Result<Heard, String> {
              may use the microphone, allow it and record again. If not: {WHERE}"
         ));
     }
-    let saved = wav::write(&file(&app)?, &take.speech(), SPEECH_RATE);
-    saved.map_err(|error| format!("The recording could not be saved: {error}"))?;
-    let seconds = take.seconds();
-    Ok(Heard::Saved { seconds })
-}
-
-/// Plays the last recording in the system's own player.
-#[tauri::command]
-pub fn mic_play(app: AppHandle) -> Result<(), String> {
-    let path = file(&app)?;
-    if !path.exists() {
-        return Err("There is no recording yet.".into());
+    let config = Config::read(&speech::data(&app)?);
+    let file = file(&app)?;
+    if config.as_ref().is_ok_and(|config| config.keep_recording) {
+        let saved = wav::write(&file, &take.speech(), SPEECH_RATE);
+        saved.map_err(|error| format!("The recording could not be saved: {error}"))?;
+    } else {
+        // Also removes a recording that an older Odyn left there.
+        let _ = std::fs::remove_file(&file);
     }
-    let opened = app.opener().open_path(path.to_string_lossy(), None::<&str>);
-    opened.map_err(|error| format!("The recording could not be opened: {error}"))
+    let text = speech::hear(&app, &config?, &take.samples())?;
+    Ok(Heard::Text { text })
 }
 
 fn file(app: &AppHandle) -> Result<PathBuf, String> {

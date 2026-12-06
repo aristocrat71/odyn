@@ -28,6 +28,9 @@
       "Claude Code did not start: your login shell found a claude command, but could not run it.",
   };
 
+  /** A transcript that takes longer than this many ms shows "Transcribing." in the talk bar. */
+  const SLOW = 200;
+
   const RESUME_FAILED = (name: string) =>
     `Claude Code could not resume the conversation of ${name}. Its terminal shows the reason: the conversation may no longer exist. You can start a new conversation in ${name}.`;
 
@@ -57,8 +60,12 @@
   let listening = $state(false);
   /** The microphone of the hold that runs now. It is open when this is done. */
   let opening: Promise<void> | null = null;
-  /** What the last hold gave: a recording to play, or the reason why there is none. */
-  let heard = $state<{ sentence: string; play: boolean } | null>(null);
+  /** True from the release of the talk key until its text is there. No new hold starts then. */
+  let hearing = false;
+  /** True when that takes long enough to see, as at the first use, when the model loads. */
+  let transcribing = $state(false);
+  /** Why the last hold gave no text. */
+  let unheard = $state<string | null>(null);
   /** True after the owner asked to remove a project that has agents. */
   let confirming = $state(false);
   /** The agents that were open, the last one first. ⌃Tab walks through them. */
@@ -341,35 +348,45 @@
     panes[open.id]?.scrollToBottom();
   }
 
-  /** The talk key or button goes down or up. The app records in between. */
+  /** The talk key or button goes down or up. The app records in between, and then hears. */
   function listen(on: boolean) {
-    if (on === listening || (on && !running)) return;
+    if (on === listening || (on && (!running || hearing))) return;
     listening = on;
     const failed = (error: unknown) => {
       listening = false;
-      heard = { sentence: String(error), play: false };
+      unheard = String(error);
     };
     if (on) {
-      heard = null;
+      unheard = null;
       opening = mic.start();
       return void opening.catch(failed);
     }
+    if (!opening) return;
+    hearing = true;
+    let slow: ReturnType<typeof setTimeout> | undefined;
+    const settle = () => {
+      clearTimeout(slow);
+      hearing = transcribing = false;
+    };
     // A fast release waits until the microphone is open, so the app can count it as a tap.
-    const saved = opening?.then(mic.stop).then((take) => {
-      if (take.kind !== "saved") return;
-      heard = { sentence: `Recorded ${take.seconds.toFixed(1)} seconds.`, play: true };
+    const heard = opening.then(() => {
+      slow = setTimeout(() => (transcribing = true), SLOW);
+      return mic.stop();
     });
-    void saved?.catch(failed);
+    const shown = heard.then((take) => {
+      settle();
+      if (take.kind !== "text") return;
+      if (!take.text.trim()) unheard = "Odyn heard no words. Say it again, or type.";
+      // The text is for the agent that is open. On the wall there is no bar to show it.
+      else if (running) void talk?.hear(take.text);
+    });
+    void shown.catch((error) => (settle(), failed(error)));
   }
 
   // The recording ends when its agent stops or leaves the screen.
   $effect(() => {
     if (!running) listen(false);
   });
-
-  function playRecording() {
-    mic.play().catch((error) => (heard = { sentence: String(error), play: false }));
-  }
 
   // Keys pressed outside the talk bar. On the wall no agent is open, so no key goes to one.
   function onkeydown(event: KeyboardEvent) {
@@ -499,11 +516,10 @@
         {/if}
       </div>
     {/if}
-    {#if heard}
-      <div class="note" role={heard.play ? "status" : "alert"}>
-        <p>{heard.sentence}</p>
-        {#if heard.play}<button class="btn" onclick={playRecording}>Play</button>{/if}
-        <button class="btn" onclick={() => (heard = null)}>Close</button>
+    {#if unheard}
+      <div class="note" role="alert">
+        <p>{unheard}</p>
+        <button class="btn" onclick={() => (unheard = null)}>Close</button>
       </div>
     {/if}
     {#if open}
@@ -576,6 +592,7 @@
       onkey={sendKeys}
       onodyn={odyn}
       live={listening}
+      busy={transcribing}
       ontalk={listen}
     />
   </div>

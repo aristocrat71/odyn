@@ -5,6 +5,7 @@ mod mic;
 mod notify;
 mod project;
 mod pty;
+mod speech;
 mod store;
 
 use odyn_core::Registry;
@@ -20,6 +21,7 @@ pub fn run() {
             app.manage(store::open(app)?);
             app.manage(hooks::install(app));
             app.manage(mic::Mic::default());
+            app.manage(speech::voice());
             notify::listen(app);
             Ok(())
         })
@@ -27,7 +29,6 @@ pub fn run() {
             folder::pick_folder,
             mic::mic_start,
             mic::mic_stop,
-            mic::mic_play,
             project::project_add,
             project::project_list,
             project::project_rename,

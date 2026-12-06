@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { tick } from "svelte";
+  import { command, hear as heardInto } from "$lib/talk";
   import { imagePasteKey, isImagePaste, routeKey } from "$lib/terminal/keys";
   import type { OdynAction, Platform } from "$lib/terminal/keys";
 
@@ -12,16 +14,29 @@
     onodyn: (action: OdynAction) => void;
     /** True while the microphone records. */
     live: boolean;
+    /** True while a recording becomes text, when that takes time to notice. */
+    busy: boolean;
     /** The talk button is pressed, or let go. */
     ontalk: (on: boolean) => void;
   };
-  let { platform, onsend, onkey, onodyn, live, ontalk }: Props = $props();
+  let { platform, onsend, onkey, onodyn, live, busy, ontalk }: Props = $props();
 
   let text = $state("");
+  /** The last transcript, to know whether the owner has changed it. */
+  let heard: string | null = null;
   let input: HTMLTextAreaElement;
 
   export function focus() {
     input.focus();
+  }
+
+  /** Shows a transcript in the bar, ready to edit. Only the owner's Enter sends it. */
+  export async function hear(transcript: string) {
+    ({ text, heard } = heardInto({ text, heard }, transcript));
+    // The field is hidden while Odyn listens, and takes the cursor only when it shows.
+    await tick();
+    input.focus();
+    input.setSelectionRange(text.length, text.length);
   }
 
   // The field grows with its text. The style sheet stops it at eight lines.
@@ -40,8 +55,9 @@
     if (typeof action === "object" && "odyn" in action) {
       onodyn(action.odyn);
     } else if (action === "submit") {
-      if (!text.trim()) return;
-      onsend(text);
+      const sent = command({ text, heard });
+      if (sent === null) return;
+      onsend(sent);
       text = "";
     } else if (action === "clear") {
       text = "";
@@ -60,7 +76,7 @@
 </script>
 
 <!-- The talk bar of the mock. While the microphone records, it shows the mock's live state. -->
-<div id="talk" class:live>
+<div id="talk" class:live class:busy={busy && !live}>
   <textarea
     id="cmd"
     rows="1"
@@ -75,7 +91,7 @@
   ></textarea>
   <div id="wave" aria-hidden="true">
     <span class="bars"><i></i><i></i><i></i><i></i><i></i></span>
-    <span>Listening. Release to finish.</span>
+    <span>{live ? "Listening. Release to finish." : "Transcribing."}</span>
   </div>
   <span id="hint">{text.trim() ? "Enter sends. Esc cancels." : ""}</span>
   <button
@@ -124,11 +140,21 @@
     min-height: 46px;
     color: var(--live);
   }
-  .live #wave {
+  .live #wave,
+  .busy #wave {
     display: flex;
   }
+  /* Not in the mock: its live state without the red, while the model works. */
+  .busy #wave {
+    color: var(--dim);
+  }
+  .busy .bars i {
+    background: var(--dim);
+  }
   .live #cmd,
-  .live #hint {
+  .live #hint,
+  .busy #cmd,
+  .busy #hint {
     display: none;
   }
   .bars {
