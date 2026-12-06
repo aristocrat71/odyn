@@ -18,7 +18,8 @@ docker run --rm \
   "$image" sh -eu -c '
     tar -C /src -c --exclude=./target --exclude=./node_modules --exclude=./build \
       --exclude=./.svelte-kit --exclude=./.git --exclude=./docs \
-      --exclude=./src-tauri/Cargo.lock . | tar -C /work -x
+      --exclude=./src-tauri/Cargo.lock \
+      --exclude=./crates/odyn-speech/tests/fixtures . | tar -C /work -x
     bun install --frozen-lockfile
     bun run check
     bun run test
@@ -27,7 +28,10 @@ docker run --rm \
     cargo clippy --workspace --all-targets --locked -- -D warnings
     cargo test --workspace --locked
     cargo build -p odyn --locked
-    cargo clippy --workspace --all-targets --locked \
+    # The C++ speech library is not built for Windows here. An empty one stands in,
+    # which is enough to check the Rust code: clippy links nothing.
+    mkdir -p /tmp/no-speech/lib && echo "{}" > /tmp/no-speech/lib/transcribe-link.json
+    TRANSCRIBE_DIR=/tmp/no-speech cargo clippy --workspace --all-targets --locked \
       --target x86_64-pc-windows-msvc -- -D warnings
   '
 echo "Linux build and tests passed. The Windows code compiles."
