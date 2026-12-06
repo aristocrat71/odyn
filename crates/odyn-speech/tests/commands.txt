@@ -1,0 +1,20 @@
+Run cargo test in the odyn core crate.
+Open main.rs and show me the run function.
+Commit the changes with the message fix the resampler.
+Create a new branch called voice input.
+Show me the git diff for the last commit.
+Run bun run check and fix the type errors.
+Add a Svelte component for the talk bar.
+Why does the Tauri command return an error?
+Open a pull request against main.
+Session ash, rerun the failing tests.
+Rename the function to parse event.
+Add serde and tokio to Cargo.toml.
+Run cargo clippy and fix every warning.
+Explain what this regex does.
+Revert the last change to package.json.
+Write a unit test for the word error rate.
+Search the repo for TODO comments.
+Stop the dev server on port 5173.
+Switch to session birch and show its status.
+Update the README with the install steps.
