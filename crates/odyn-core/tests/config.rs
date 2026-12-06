@@ -3,6 +3,7 @@
 use odyn_core::config::{Config, DEFAULT_MODEL, FILE};
 use odyn_core::hotkey::{self, Hotkey};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// A new, empty data folder, with `text` as its configuration file if one is given.
 fn data(name: &str, text: Option<&str>) -> PathBuf {
@@ -24,6 +25,23 @@ fn with_no_file_the_defaults_hold() {
     assert!(!config.keep_recording);
     assert_eq!(config.model(&data), data.join("models").join(DEFAULT_MODEL));
     assert_eq!(config.talk_hotkey, hotkey::DEFAULT);
+    assert_eq!(config.speech_idle(), Some(Duration::from_secs(300)));
+}
+
+#[test]
+fn one_value_sets_the_idle_time_of_the_speech_model() {
+    let idle = |value: &str| {
+        let text = format!(r#"{{ "speech_idle_minutes": {value} }}"#);
+        Config::read(&data("idle", Some(&text)))
+            .unwrap()
+            .speech_idle()
+    };
+    assert_eq!(idle("20"), Some(Duration::from_secs(1200)));
+    assert_eq!(idle("0.1"), Some(Duration::from_secs(6)));
+    // 0 keeps the model. So does a time too long to count.
+    assert_eq!(idle("0"), None);
+    assert_eq!(idle("1e300"), None);
+    assert_eq!(idle("-3"), Some(Duration::from_secs(300)));
 }
 
 #[test]

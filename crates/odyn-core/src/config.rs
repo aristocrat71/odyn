@@ -5,11 +5,14 @@ use crate::hotkey;
 use serde::Deserialize;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// The file's name, in Odyn's data folder.
 pub const FILE: &str = "config.json";
 /// The speech model when the file names none. Provisional until the owner picks one (O3).
 pub const DEFAULT_MODEL: &str = "parakeet-tdt-0.6b-v3-Q8_0.gguf";
+/// A reload takes under half a second, so the model's memory is not held for long.
+pub const DEFAULT_IDLE_MINUTES: f64 = 5.0;
 /// The folder of the model files, in Odyn's data folder.
 const MODELS: &str = "models";
 /// The names that `scripts/fetch-model.sh` takes. A model file's name starts with one.
@@ -25,6 +28,9 @@ pub struct Config {
     /// The keys to hold in any app to talk, such as "Alt+Shift+Space", or "off". Odyn
     /// reads this value once, when it starts.
     pub talk_hotkey: String,
+    /// The minutes without a recording after which the speech model leaves the memory.
+    /// Parts of a minute are allowed. 0 keeps the model until Odyn quits.
+    pub speech_idle_minutes: f64,
 }
 
 impl Default for Config {
@@ -33,6 +39,7 @@ impl Default for Config {
             speech_model: DEFAULT_MODEL.into(),
             keep_recording: false,
             talk_hotkey: hotkey::DEFAULT.into(),
+            speech_idle_minutes: DEFAULT_IDLE_MINUTES,
         }
     }
 }
@@ -58,7 +65,16 @@ impl Config {
         if config.talk_hotkey.trim().is_empty() {
             config.talk_hotkey = hotkey::DEFAULT.into();
         }
+        if config.speech_idle_minutes < 0.0 {
+            config.speech_idle_minutes = DEFAULT_IDLE_MINUTES;
+        }
         Ok(config)
+    }
+
+    /// How long the speech model stays without a recording. `None`: until Odyn quits.
+    pub fn speech_idle(&self) -> Option<Duration> {
+        let idle = Duration::try_from_secs_f64(self.speech_idle_minutes * 60.0).ok()?;
+        (!idle.is_zero()).then_some(idle)
     }
 
     /// Where the speech model file is.
