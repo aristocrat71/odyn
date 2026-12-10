@@ -15,7 +15,7 @@ ls "$set"/*.wav >/dev/null 2>&1 || set=crates/odyn-speech/tests/fixtures/synthet
 set=${ODYN_SPEECH_FIXTURES:-$set}
 mkdir -p "$out"
 rm -f "$stats"
-for model in moonshine-streaming-medium-Q8_0 parakeet-tdt-0.6b-v3-Q8_0; do
+for model in moonshine-streaming-medium-Q8_0 parakeet-tdt-0.6b-v2-Q8_0; do
   # A new build for each model, so that its first load is the first one of a new program.
   bin=$(ODYN_SPEECH_BUILD="$(date +%s) $model" cargo test -p odyn-speech --test commands \
     --no-run 2>&1 | sed -n 's/.*Executable.*(\(.*\))/\1/p')

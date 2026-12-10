@@ -48,11 +48,12 @@ moonshine() {
     f7c9564249b508f6012927ec4f9e536087da53a7047f858ca9975bea5f75299e
 }
 
-# Parakeet TDT 0.6B v3 by NVIDIA, 8-bit, CC-BY-4.0: see NOTICE. Converted by handy-computer.
+# Parakeet TDT 0.6B v2 by NVIDIA, English only, 8-bit, CC-BY-4.0: see NOTICE. Converted by
+# handy-computer. v3 guesses among 25 languages and cannot be held to English.
 parakeet() {
-  fetch handy-computer/parakeet-tdt-0.6b-v3-gguf \
-    d8d8c32cb2017c57e5307767343e97870f8a7f53 parakeet-tdt-0.6b-v3-Q8_0.gguf "740 MB" \
-    5859f77944efcd8eafa23a6350731960b2b55b2203df51f319665c807d802cc7
+  fetch handy-computer/parakeet-tdt-0.6b-v2-gguf \
+    58239cf6d0ecb0af921e7936c1e5e0a8dba91dbb parakeet-tdt-0.6b-v2-Q8_0.gguf "730 MB" \
+    f0d0e99cebb6d3b83f1f7069b82b5d3c2e39a54545b0da039cb4bafd9c4e5caa
 }
 
 case "${1:-moonshine}" in
