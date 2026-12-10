@@ -149,7 +149,8 @@
     const box = inputBox(Array.from({ length: t.rows }, (_, row) => line(row) ?? ""), t.cols);
     cover.hidden = !box;
     if (!box) return;
-    const rowHeight = screen.clientHeight / t.rows;
+    // xterm sets this height itself, so reading it costs no layout.
+    const rowHeight = (parseFloat(screen.style.height) || screen.clientHeight) / t.rows;
     cover.style.top = `${box.from * rowHeight}px`;
     cover.style.height = `${(box.to - box.from + 1) * rowHeight}px`;
   }
