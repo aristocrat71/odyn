@@ -1,6 +1,6 @@
 <script lang="ts">
   import AgentMeta from "$lib/AgentMeta.svelte";
-  import { glyph, oneLine, statusLabel, type Agent } from "$lib/agents";
+  import { fullName, glyph, oneLine, statusLabel, type Agent } from "$lib/agents";
   import { matches, MOST_FOUND, type Conversation } from "$lib/search";
   import { localMoment } from "$lib/time";
 
@@ -126,7 +126,7 @@
     oncontextmenu={(event) => edit(event, agent.id)}
   >
     <span class="st {glyph(agent)}" aria-hidden="true"></span>
-    <b>{name}</b>
+    <b title={fullName(agent)}>{name}</b>
     {#if line}<small title={line}>{line}</small>{/if}
     <AgentMeta {agent} />
   </button>

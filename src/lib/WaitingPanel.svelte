@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { oneLine, type Agent } from "$lib/agents";
+  import { fullName, oneLine, type Agent } from "$lib/agents";
   import type { Project } from "$lib/projects";
   import { localTime } from "$lib/time";
 
@@ -36,7 +36,7 @@
       <li>
         <button aria-current={agent.id === openId} onclick={() => onopen(agent.id)}>
           <span class="st waiting" aria-hidden="true"></span>
-          <b>{agent.name}</b>
+          <b title={fullName(agent)}>{agent.name}</b>
           <span class="in">{projectName(agent.project)}</span>
           <time>{localTime(agent.report?.since ?? "")}</time>
           <small>{oneLine(agent)}</small>

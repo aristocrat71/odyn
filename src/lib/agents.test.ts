@@ -1,6 +1,6 @@
 // @ts-expect-error bun has the test runner built in, and its types are not installed
 import { expect, test } from "bun:test";
-import { agentOf, glyph, meta, oneLine } from "./agents";
+import { agentOf, fullName, glyph, meta, oneLine, shortBranch } from "./agents";
 import { startLabel, statusLabel, tally } from "./agents";
 import type { Agent, Details, Report } from "./agents";
 
@@ -19,6 +19,7 @@ test("a running session becomes a running agent", () => {
     id: "a",
     project: "p",
     name: "ash",
+    topic: null,
     folder: "/Users/owner/code/odyn",
     createdAt: "2026-12-04T10:15:00Z",
     status: "running",
@@ -111,10 +112,13 @@ test("a project tab counts the waiting and finished agents of its project only",
 test("the branch, the model and the context use show under an agent, and no folder", () => {
   const detailed = (details: Details | null) => meta({ ...running(null), details });
   // Before the first status line there is nothing to show.
-  expect(detailed(null)).toEqual({ branch: null, model: null, context: null, high: false });
+  const none = { branch: null, fullBranch: null, model: null, context: null, high: false };
+  expect(detailed(null)).toEqual(none);
   const details = { folder: "crates/odyn-core", branch: "day-0", model: "Opus 5.5", context: 41 };
-  const want = { branch: "day-0", model: "Opus 5.5", context: "41% context", high: false };
-  expect(detailed(details)).toEqual(want);
+  const want = { model: "Opus 5.5", context: "41% context", high: false };
+  expect(detailed(details)).toEqual({ ...want, branch: "day-0", fullBranch: "day-0" });
+  const long = { ...details, branch: "feature/add-search-to-rail" };
+  expect(detailed(long)).toMatchObject({ branch: "feature/add-search…", fullBranch: long.branch });
   // Before the first answer there is no context use: the mock then shows 0.
   const fresh = detailed({ ...details, model: "Sonnet 5.5", context: null });
   expect(fresh).toMatchObject({ model: "Sonnet 5.5", context: "0% context" });
@@ -122,4 +126,21 @@ test("the branch, the model and the context use show under an agent, and no fold
   expect(detailed({ ...details, context: 75 })).toMatchObject({ context: "75% context", high: true });
   // Outside git there is no branch.
   expect(detailed({ ...details, branch: null }).branch).toBeNull();
+});
+
+test("a long branch name keeps 3 words and 20 characters, and the tooltip has it whole", () => {
+  expect(shortBranch("main")).toBe("main");
+  expect(shortBranch("day-0")).toBe("day-0");
+  expect(shortBranch("fix/login-bug")).toBe("fix/login-bug");
+  expect(shortBranch("feature/add-search-to-rail")).toBe("feature/add-search…");
+  expect(shortBranch("mitul/some_very_long_name")).toBe("mitul/some_very…");
+  expect(shortBranch("averyveryverylongbranchname")).toBe("averyveryverylongbra…");
+});
+
+test("the tooltip of a name is Claude Code's whole topic, when Odyn knows it", () => {
+  const agent = agentOf({ ...info, state: { type: "running" } });
+  expect(fullName(agent)).toBe("ash");
+  expect(fullName({ ...agent, topic: "Hide the input box of Claude Code" })).toBe(
+    "Hide the input box of Claude Code",
+  );
 });

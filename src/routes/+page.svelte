@@ -10,14 +10,15 @@
   import TalkBar from "$lib/TalkBar.svelte";
   import WaitingPanel from "$lib/WaitingPanel.svelte";
   import Wall from "$lib/Wall.svelte";
-  import { agentOf, glyph, startLabel, statusLabel, type Agent } from "$lib/agents";
+  import { agentOf, fullName, glyph, startLabel, statusLabel, type Agent } from "$lib/agents";
   import { nextWaiting, waitingList } from "$lib/attention";
   import * as hotkey from "$lib/hotkey";
   import type { Act } from "$lib/talk";
   import * as mic from "$lib/mic";
   import { listConversations, type Conversation } from "$lib/search";
   import { send as sendPieces, type Piece } from "$lib/pictures";
-  import { isOwnerNamed, markOwnerNamed, nameChoices, titleName } from "$lib/title";
+  import { isOwnerNamed, keepTopic, markOwnerNamed, nameChoices } from "$lib/title";
+  import { titleName, titleTopic } from "$lib/title";
   import * as store from "$lib/projects";
   import Terminal from "$lib/terminal/Terminal.svelte";
   import { begin, step, target, touch, type Cycle } from "$lib/mru";
@@ -186,6 +187,8 @@
   async function renameAgent(agent: Agent, name: string) {
     agent.name = (await pty.renameSession(agent.id, name)).name;
     markOwnerNamed(agent.id);
+    agent.topic = null;
+    keepTopic(agent.id, null);
   }
 
   /** The last name that each agent's title gave. The title changes many times a second. */
@@ -195,7 +198,13 @@
   async function titled(id: string, title: string) {
     const name = titleName(title);
     const agent = agents.find((agent) => agent.id === id);
-    if (!name || !agent || titles.get(id) === name || isOwnerNamed(id)) return;
+    if (!name || !agent || isOwnerNamed(id)) return;
+    const topic = titleTopic(title);
+    if (agent.topic !== topic) {
+      agent.topic = topic;
+      keepTopic(id, topic);
+    }
+    if (titles.get(id) === name) return;
     titles.set(id, name);
     const choices = nameChoices(name);
     if (choices.includes(agent.name)) return;
@@ -347,6 +356,7 @@
    * Its conversation stays in Claude Code, and the search of the left bar finds it. */
   function close(id: string) {
     pty.closeSession(id).catch((error) => console.warn("close agent", error));
+    keepTopic(id, null);
     live.delete(id);
     agents = agents.filter((agent) => agent.id !== id);
     recent = recent.filter((other) => other !== id);
@@ -582,7 +592,7 @@
       <header class:waiting={glyph(agent) === "waiting"}>
         <button
           class="tnm"
-          title="Rename {agent.name}"
+          title="{fullName(agent)}. Click to rename."
           onclick={(event) => edit("agent", agent.id, event.currentTarget)}>{agent.name}</button
         >
         <span class="tst">

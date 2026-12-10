@@ -1,5 +1,6 @@
 // What the interface shows for a session. The interface says "agent".
 import type { SessionInfo } from "$lib/terminal/pty";
+import { topicOf } from "$lib/title";
 import { localTime } from "$lib/time";
 
 /** What the hooks of an agent add up to, from the core. `since` is UTC, as RFC 3339 text. */
@@ -29,6 +30,8 @@ export type Agent = {
   /** The id of the agent's project. */
   project: string;
   name: string;
+  /** Claude Code's whole topic, of which the name is the start. Null when not known. */
+  topic: string | null;
   folder: string;
   /** UTC, as RFC 3339 text. */
   createdAt: string;
@@ -50,6 +53,7 @@ export function agentOf(info: SessionInfo): Agent {
     id: info.id,
     project: info.project,
     name: info.name,
+    topic: topicOf(info.id),
     folder: info.folder,
     createdAt: info.created_at,
     status: running ? "running" : "stopped",
@@ -64,13 +68,27 @@ export function agentOf(info: SessionInfo): Agent {
 /** The context use from which the mock shows it in the waiting colour. */
 const HIGH = 75;
 
+/** The full name of an agent, for the tooltip of its short name. */
+export const fullName = (agent: Agent) => agent.topic ?? agent.name;
+
+const BRANCH_WORDS = 3;
+const BRANCH_CHARS = 20;
+
+/** A branch name cut to 3 words and 20 characters. Its words end at "/", "-" and "_". */
+export function shortBranch(branch: string): string {
+  const words = branch.split(/(?<=[/_-])/).slice(0, BRANCH_WORDS);
+  const short = words.join("").slice(0, BRANCH_CHARS).replace(/[/_-]+$/, "");
+  return short === branch ? branch : `${short}…`;
+}
+
 /** The line of small values under an agent. The folder is not shown. */
 export function meta(agent: Agent) {
   const details = agent.details;
-  if (!details) return { branch: null, model: null, context: null, high: false };
+  if (!details) return { branch: null, fullBranch: null, model: null, context: null, high: false };
   const used = details.context ?? 0;
-  const { branch, model } = details;
-  return { branch, model, context: `${used}% context`, high: used >= HIGH };
+  const { branch: fullBranch, model } = details;
+  const branch = fullBranch && shortBranch(fullBranch);
+  return { branch, fullBranch, model, context: `${used}% context`, high: used >= HIGH };
 }
 
 /** The status glyphs of the mock. A ring is an agent that runs with no turn in progress. */

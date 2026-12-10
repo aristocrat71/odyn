@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import AgentMeta from "$lib/AgentMeta.svelte";
-  import { glyph, startLabel, statusLabel, type Agent } from "$lib/agents";
+  import { fullName, glyph, startLabel, statusLabel, type Agent } from "$lib/agents";
   import { view, type View } from "$lib/wall";
 
   type Props = {
@@ -53,7 +53,7 @@
     >
       {#if shown !== "large"}
         <header>
-          <button class="tnm" title="Open {name}">{name}</button>
+          <button class="tnm" title={fullName(agent)}>{name}</button>
           <span class="tst">
             <span class="st {glyph(agent)}" aria-hidden="true"></span>{statusLabel(agent)}
           </span>

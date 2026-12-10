@@ -7,6 +7,7 @@ const MOST_WORDS = 3;
 const MOST_CHARS = 24;
 const DEFAULT = "claude code";
 const OWNER_NAMED = "odyn.owner-named";
+const TOPICS = "odyn.topics";
 
 /** The agent's name in a title: no status sign, at most 3 words and 24 characters.
  * Null for Claude Code's own name, which it shows before there is a topic. */
@@ -20,6 +21,33 @@ export function titleName(title: string): string | null {
   while (words.length > 1 && words.join(" ").length > MOST_CHARS) words.pop();
   const name = words.join(" ").slice(0, MOST_CHARS).trim();
   return name && name.toLowerCase() !== DEFAULT ? name : null;
+}
+
+/** The whole topic of a title, without the status sign before it. Null as for `titleName`. */
+export function titleTopic(title: string): string | null {
+  const topic = title.replace(/^[^\p{L}\p{N}]+/u, "").trim();
+  return topic && topic.toLowerCase() !== DEFAULT ? topic : null;
+}
+
+function topics(): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem(TOPICS) ?? "{}");
+  } catch {
+    return {};
+  }
+}
+
+/** The whole topic of agent `id`, kept for the tooltip of its short name. */
+export function topicOf(id: string): string | null {
+  return topics()[id] ?? null;
+}
+
+/** Keeps the whole topic of agent `id`. Null forgets it: the owner named or closed the agent. */
+export function keepTopic(id: string, topic: string | null) {
+  const all = topics();
+  if (topic) all[id] = topic;
+  else delete all[id];
+  localStorage.setItem(TOPICS, JSON.stringify(all));
 }
 
 /** The names to try in turn: another agent of the project may have the same topic. */
