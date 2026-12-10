@@ -25,6 +25,7 @@ Odyn does not replace Claude Code's own interface. Each agent runs the real Clau
 - To speak, hold Option (Alt on Windows and Linux), say the command, and let go. Odyn writes your words into the talk bar, and you press Enter to send them.
 - The speech model runs on your computer. Your voice is not sent anywhere. The model understands English only.
 - Type `/` to see Claude Code's commands. The arrow keys choose one, Tab completes it, and Enter runs it.
+- Type `@` to mention a file, as in Claude Code. Tab completes the name.
 - Paste a picture into the talk bar to send it with your command.
 - Some commands are for Odyn itself, such as "new session", "open" with an agent's name, "switch to" with a project's name, and "next waiting".
 

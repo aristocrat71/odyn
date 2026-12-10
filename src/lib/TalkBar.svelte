@@ -6,7 +6,7 @@
   import * as pictureFiles from "$lib/pictures";
   import { kept, nextNumber, pieces, tag, thumbnail, type Piece, type Picture } from "$lib/pictures";
   import type { OdynAction, Platform } from "$lib/terminal/keys";
-  import { completed, isSlash, retype } from "$lib/slash";
+  import { completed, completedMention, isMention, isSlash, retype } from "$lib/slash";
 
   type Props = {
     platform: Platform;
@@ -81,7 +81,7 @@
   let mirrored = "";
   let mirroredIn: string | null = null;
   $effect(() => {
-    const wanted = isSlash(text) && !pictures.length ? text : "";
+    const wanted = (isSlash(text) && !pictures.length) || isMention(text) ? text : "";
     const id = target;
     untrack(() => mirror(wanted, id));
   });
@@ -97,15 +97,20 @@
     [mirrored, mirroredIn] = [wanted, id];
   }
 
-  /** A key for Claude Code's command menu while a "/" command is in its box. */
+  /** A key for Claude Code's menu while a "/" command or an "@" mention is in its box. */
   function menuKey(event: KeyboardEvent): boolean {
     const plain = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
     if (!mirrored || event.isComposing || !plain) return false;
     const arrow = appCursor() ? "\x1bO" : "\x1b[";
     if (event.key === "ArrowUp") onkey(arrow + "A");
     else if (event.key === "ArrowDown") onkey(arrow + "B");
-    else if (event.key === "Tab" && !text.includes(" ")) void complete();
-    else if (event.key === "Enter") {
+    else if (event.key === "Tab" && (!isSlash(text) || !text.includes(" "))) void complete();
+    else if (event.key === "Enter" && !isSlash(mirrored)) {
+      // Claude Code would send the box at once. Odyn sends it, so that it goes where it should.
+      ontype(mirroredIn!, retype(mirrored, ""));
+      mirrored = "";
+      return false;
+    } else if (event.key === "Enter") {
       // Claude Code runs the command in its box, or the one picked in its menu.
       onkey("\r");
       mirrored = text = "";
@@ -114,11 +119,12 @@
     return true;
   }
 
-  /** Tab: Claude Code completes the command in its box, and the bar takes it over. */
+  /** Tab: Claude Code completes the command or mention in its box, and the bar takes it over. */
   async function complete() {
     onkey("\t");
     await new Promise((done) => setTimeout(done, COMPLETE_WAIT));
-    const done = completed(boxText());
+    const box = boxText();
+    const done = isSlash(mirrored) ? completed(box) : completedMention(mirrored, box);
     if (!done || !mirrored) return;
     onkey(done.keys);
     mirrored = text = done.text;

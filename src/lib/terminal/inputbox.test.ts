@@ -59,4 +59,6 @@ test("the cover runs to the bottom over the mode row, but leaves the command men
   const options = [RULE, "❯ /model  [model]", RULE, "    default   Opus 5.5", "    opus"];
   expect(coverEnd(options, { from: 0, to: 2 })).toBe(2);
   expect(coverEnd([RULE, "❯ ", RULE, "  ❯ Yes", "    No"], { from: 0, to: 2 })).toBe(4);
+  const files = [RULE, "❯ look at @REA", RULE, "    + README.md", "    + src/"];
+  expect(coverEnd(files, { from: 0, to: 2 })).toBe(2);
 });

@@ -11,6 +11,7 @@
     // Not in the mock: the talk hotkey, when Odyn holds one.
     ...(talkKeys ? [[`Hold ${talkKeys}`, "Talk to the open agent, from any app"]] : []),
     ["/", "Type a command"],
+    ["@", "Mention a file. Tab completes it"],
     [mac ? "⌘1 to ⌘9" : "Ctrl+1 to Ctrl+9", "Switch project"],
     [mac ? "⌃Tab, ⌃⇧Tab" : "Ctrl+Tab, Ctrl+Shift+Tab", "Cycle agents, most recent first"],
     [mac ? "⌘J" : "Ctrl+J", "Go to the next agent that waits on you"],

@@ -25,6 +25,7 @@ export function inputBox(lines: string[], cols: number): { from: number; to: num
  * command menu takes their place, only the box is covered and the menu stays in sight. */
 export function coverEnd(lines: string[], box: { from: number; to: number }): number {
   const command = /^[❯>]?\s*\//;
-  const menu = command.test(lines[box.from + 1]?.trimStart() ?? "");
+  const mention = /(^|\s)@\S*$/.test(lines[box.to - 1]?.trimEnd() ?? "");
+  const menu = mention || command.test(lines[box.from + 1]?.trimStart() ?? "");
   return menu || command.test(lines[box.to + 1]?.trimStart() ?? "") ? box.to : lines.length - 1;
 }
