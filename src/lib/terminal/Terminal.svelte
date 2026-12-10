@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { Terminal, type IDecoration, type IMarker } from "@xterm/xterm";
+  import { Terminal } from "@xterm/xterm";
   import { FitAddon } from "@xterm/addon-fit";
   import { Unicode11Addon } from "@xterm/addon-unicode11";
   import { WebLinksAddon } from "@xterm/addon-web-links";
@@ -53,9 +53,8 @@
   let webgl: WebglAddon | undefined;
   let fontsLoaded = $state(false);
   let opened = false;
-  /** What covers Claude Code's own input box, and the line it hangs on. */
-  let cover: { marker?: IMarker; decoration?: IDecoration } = {};
-  let covering = 0;
+  /** What covers Claude Code's own input box. */
+  let cover: HTMLDivElement | undefined;
 
   export function write(data: string | Uint8Array) {
     term?.write(data);
@@ -136,23 +135,23 @@
     for (const gl of contexts) gl?.getExtension("WEBGL_lose_context")?.loseContext();
   }
 
-  // Claude Code draws the box again at each change, so the cover follows every write.
+  // xterm calls this in the frame it paints, so the cover moves with the box and never lags.
   function coverInputBox(t: Terminal) {
-    covering = 0;
-    cover.decoration?.dispose();
-    cover.marker?.dispose();
-    cover = {};
+    const screen = t.element?.querySelector<HTMLElement>(".xterm-screen");
+    if (!screen) return;
+    if (!cover) {
+      cover = document.createElement("div");
+      cover.className = "cover";
+      screen.append(cover);
+    }
     const buffer = t.buffer.active;
-    const line = (row: number) => buffer.getLine(buffer.baseY + row)?.translateToString(true);
+    const line = (row: number) => buffer.getLine(buffer.viewportY + row)?.translateToString(true);
     const box = inputBox(Array.from({ length: t.rows }, (_, row) => line(row) ?? ""), t.cols);
+    cover.hidden = !box;
     if (!box) return;
-    // A marker counts from the cursor's line. The other screen has none.
-    const marker = t.registerMarker(box.from - buffer.cursorY) as IMarker | undefined;
-    if (!marker) return;
-    const height = box.to - box.from + 1;
-    const decoration = t.registerDecoration({ marker, width: t.cols, height, layer: "top" });
-    decoration?.onRender((element) => (element.style.background = "var(--well)"));
-    cover = { marker, decoration };
+    const rowHeight = screen.clientHeight / t.rows;
+    cover.style.top = `${box.from * rowHeight}px`;
+    cover.style.height = `${(box.to - box.from + 1) * rowHeight}px`;
   }
 
   // A tile and the open pane differ in size, so every change of place measures again.
@@ -202,7 +201,7 @@
     // No key reaches xterm, so this data is only what xterm answers by itself.
     t.onData((data) => onreply?.(data));
     t.onResize(({ cols, rows }) => onresize?.(cols, rows));
-    t.onWriteParsed(() => (covering ||= requestAnimationFrame(() => coverInputBox(t))));
+    t.onRender(() => coverInputBox(t));
     document.addEventListener("copy", oncopy);
 
     // xterm draws no cursor until its first focus. Leaving the other screen also starts it.
@@ -225,7 +224,6 @@
 
     return () => {
       disposed = true;
-      cancelAnimationFrame(covering);
       resize.disconnect();
       document.removeEventListener("copy", oncopy);
       scheme.removeEventListener("change", retheme);
@@ -261,6 +259,15 @@
   }
   .host {
     height: 100%;
+  }
+  /* Above xterm's canvases and its cursor, which sit at z-index 7 at most. */
+  .host :global(.cover) {
+    position: absolute;
+    left: 0;
+    right: 0;
+    z-index: 8;
+    background: var(--well);
+    pointer-events: none;
   }
   .host :global(.xterm-helper-textarea) {
     pointer-events: none;
