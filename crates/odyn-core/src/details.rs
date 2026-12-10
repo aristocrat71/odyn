@@ -1,5 +1,6 @@
-//! The details of a session that the interface shows: its folder, its model and its
-//! context use. Odyn's status line command reads them from Claude Code's status line data.
+//! The details of a session that the interface shows: its folder, its git branch, its model
+//! and its context use. Odyn's status line command reads them from Claude Code's status line
+//! data, and asks git for the branch.
 
 use std::path::Path;
 
@@ -17,6 +18,8 @@ pub struct Details {
     /// The folder the agent works in. The command sends the full path, and the
     /// registry keeps the path inside the project.
     pub folder: Option<String>,
+    /// The git branch of that folder, or its short commit when no branch is checked out.
+    pub branch: Option<String>,
     /// The name of the model as Claude Code shows it, such as "Opus 5.5".
     pub model: Option<String>,
     /// How full the context is, in percent. Empty before the first answer.
@@ -31,13 +34,15 @@ pub struct Update {
 }
 
 impl Details {
-    /// Reads the three values from the status line data. No other field is read.
+    /// Reads the folder, the model and the context use from the status line data. No other
+    /// field is read, and the branch stays empty.
     pub fn from_status_line(data: &Value) -> Self {
         let text = |path| data.pointer(path).and_then(Value::as_str).map(String::from);
         let used = data.pointer("/context_window/used_percentage");
         let percent = used.and_then(Value::as_f64).filter(|used| used.is_finite());
         Self {
             folder: text("/workspace/current_dir").or_else(|| text("/cwd")),
+            branch: None,
             model: text("/model/display_name"),
             context: percent.map(|used| used.round().clamp(0.0, 100.0) as u8),
         }
@@ -75,6 +80,7 @@ mod tests {
     fn details(folder: Option<&str>, model: Option<&str>, context: Option<u8>) -> Details {
         Details {
             folder: folder.map(String::from),
+            branch: None,
             model: model.map(String::from),
             context,
         }
@@ -99,9 +105,10 @@ mod tests {
         assert_eq!(read, want);
         let shown = read.inside(Path::new("/code/odyn"));
         assert_eq!(shown, details(Some("src/app"), Some("Haiku 5.5"), Some(12)));
-        // Only the three values travel: no cost, no session name, no transcript path.
+        // Only these values travel: no cost, no session name, no transcript path.
         let sent = serde_json::to_value(&shown).unwrap();
-        let want = json!({ "folder": "src/app", "model": "Haiku 5.5", "context": 12 });
+        let want =
+            json!({ "folder": "src/app", "branch": null, "model": "Haiku 5.5", "context": 12 });
         assert_eq!(sent, want);
     }
 

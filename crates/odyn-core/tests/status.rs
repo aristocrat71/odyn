@@ -185,6 +185,7 @@ fn the_details_of_a_running_session_are_kept_and_cleared_by_a_restart() {
     });
     let details = |folder: &str, context| Details {
         folder: Some(folder.into()),
+        branch: Some("main".into()),
         model: Some("Opus 5.5".into()),
         context,
     };

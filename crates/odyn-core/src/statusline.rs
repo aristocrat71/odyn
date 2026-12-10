@@ -1,5 +1,5 @@
 //! The owner's own status line. Odyn's status line command takes its place in Claude
-//! Code, so that command runs the owner's one. The owner's settings files are only read.
+//! Code and keeps its timer. The owner's settings files are only read.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -43,13 +43,6 @@ pub fn owner(config: Option<&Path>, project: Option<&Path>) -> Option<Value> {
     })
 }
 
-/// The shell command of a status line setting. `None` when it has none to run.
-pub fn command(setting: &Value) -> Option<&str> {
-    let command = setting.get("command")?.as_str()?;
-    let runs = setting.get("type")?.as_str()? == "command" && !command.trim().is_empty();
-    runs.then_some(command)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -85,7 +78,7 @@ mod tests {
             let (config, project) = (self.0.join("home/.claude"), self.0.join("project"));
             let of = |project| {
                 let setting = owner(Some(&config), project)?;
-                command(&setting).map(String::from)
+                setting.get("command")?.as_str().map(String::from)
             };
             (of(Some(project.as_path())), of(None))
         }
@@ -116,21 +109,5 @@ mod tests {
         folders.write("project/.claude/settings.json", "{ not json");
         assert_eq!(folders.found().0, user);
         assert_eq!(owner(None, None), None);
-    }
-
-    #[test]
-    fn only_a_setting_with_a_command_gives_one() {
-        let run = json!({ "type": "command", "command": "~/.claude/line.sh", "padding": 2 });
-        assert_eq!(command(&run), Some("~/.claude/line.sh"));
-        for setting in [
-            json!({ "type": "command" }),
-            json!({ "type": "command", "command": "  " }),
-            json!({ "type": "command", "command": 3 }),
-            json!({ "type": "other", "command": "x" }),
-            json!({ "command": "x" }),
-            json!("x"),
-        ] {
-            assert_eq!(command(&setting), None, "{setting}");
-        }
     }
 }

@@ -17,8 +17,6 @@ use serde_json::json;
 
 /// "Well under a second", with room for a busy test machine.
 const FAST: Duration = Duration::from_millis(700);
-/// The owner's line has colours, and bytes that are not UTF-8.
-const LINE: &str = r"printf '\033[1;36m\342\225\255 '; cat; printf ' \377\033[0m\n'";
 
 /// A home folder, a project folder and a place for the socket, with a short path.
 struct Folders(PathBuf);
@@ -94,90 +92,38 @@ impl Drop for Folders {
 }
 
 #[test]
-fn the_owner_s_command_gets_the_input_and_its_output_is_shown_byte_for_byte() {
+fn it_prints_nothing_not_even_the_owner_s_line_and_is_fast_with_no_app() {
     let folders = Folders::new();
-    folders.status_line("home/.claude/settings.json", LINE);
-    let input = folders.data("project", "Opus 5.5 ✓", Some(41)) + "\n";
-    let want = [
-        b"\x1b[1;36m\xe2\x95\xad ",
-        input.as_bytes(),
-        b" \xff\x1b[0m\n",
-    ]
-    .concat();
-    let (shown, took) = folders.run(None, &input);
-    assert_eq!(shown, want);
-    assert!(took < FAST, "odyn statusline took {took:?}");
-    // The owner's command on its own, as Claude Code runs it without Odyn, prints the same.
-    let mut own = Command::new("/bin/sh");
-    own.args(["-c", LINE])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped());
-    let mut own = own.spawn().unwrap();
-    own.stdin
-        .take()
-        .unwrap()
-        .write_all(input.as_bytes())
-        .unwrap();
-    assert_eq!(own.wait_with_output().unwrap().stdout, shown);
-    // Input that is not status line data is passed on too.
-    assert_eq!(
-        folders.run(None, "not json").0,
-        b"\x1b[1;36m\xe2\x95\xad not json \xff\x1b[0m\n"
-    );
-}
-
-#[test]
-fn the_command_is_found_as_claude_code_finds_it_and_is_read_again_each_time() {
-    let folders = Folders::new();
-    let input = folders.data("project/src/app", "Opus 5.5", None);
-    assert_eq!(folders.run(None, &input).0, b"");
-    folders.status_line("home/.claude/settings.json", "printf user");
-    assert_eq!(folders.run(None, &input).0, b"user");
-    folders.status_line("project/.claude/settings.json", "printf shared");
-    assert_eq!(folders.run(None, &input).0, b"shared");
-    folders.status_line("project/.claude/settings.local.json", "printf local");
-    assert_eq!(folders.run(None, &input).0, b"local");
-    // A session of another project, here the folder that the program runs in.
-    assert_eq!(folders.run(None, "{}").0, b"user");
-}
-
-#[test]
-fn with_no_app_it_is_silent_and_a_failing_command_shows_what_it_printed() {
-    let folders = Folders::new();
+    folders.status_line("home/.claude/settings.json", "printf line");
     let id = Some(SessionId::generate());
     let input = folders.data("project", "Opus 5.5", Some(41));
     // No app, then an app that was killed, then one that does not answer.
     let silent = |input: &str| {
-        let (shown, took) = folders.run(id, input);
-        assert_eq!(shown, b"");
-        assert!(took < FAST, "odyn statusline took {took:?}");
+        for session in [None, id] {
+            let (shown, took) = folders.run(session, input);
+            assert_eq!(shown, b"");
+            assert!(took < FAST, "odyn statusline took {took:?}");
+        }
     };
     silent(&input);
     silent("");
+    silent("not json");
     fs::create_dir_all(folders.socket().parent().unwrap()).unwrap();
     drop(UnixListener::bind(folders.socket()).unwrap());
     silent(&input);
     let _deaf = UnixListener::bind(folders.0.join("run/deaf.sock")).unwrap();
     fs::rename(folders.0.join("run/deaf.sock"), folders.socket()).unwrap();
     silent(&input);
-
-    folders.status_line("home/.claude/settings.json", "printf partial; exit 3");
-    assert_eq!(folders.run(id, &input).0, b"partial");
-    folders.status_line("home/.claude/settings.json", "exit 1");
-    assert_eq!(folders.run(id, &input).0, b"");
-    // A command that hangs is stopped. What it printed before is shown.
-    folders.status_line("home/.claude/settings.json", "printf slow; exec sleep 60");
-    let (shown, took) = folders.run(id, &input);
-    assert_eq!(shown, b"slow");
-    assert!(
-        took > Duration::from_secs(4) && took < Duration::from_secs(8),
-        "{took:?}"
-    );
 }
 
 #[test]
-fn the_app_gets_the_folder_the_model_and_the_context_use_of_the_session() {
+fn the_app_gets_the_folder_the_branch_the_model_and_the_context_use_of_the_session() {
     let folders = Folders::new();
+    let git = Command::new("git")
+        .args(["init", "-q", "-b", "trunk"])
+        .current_dir(folders.0.join("project"))
+        .status();
+    assert!(git.unwrap().success());
     let registry = Arc::new(Registry::default());
     let project = registry.add_project(&folders.0.join("project")).id;
     let mut command = CommandBuilder::new("/bin/sh");
@@ -191,14 +137,14 @@ fn the_app_gets_the_folder_the_model_and_the_context_use_of_the_session() {
     let _listener = Listener::bind(&folders.socket(), move |message| {
         core.notify(message).map_err(|error| error.to_string())
     });
-    folders.status_line("home/.claude/settings.json", "printf line");
     let known = |folder: &str, model: &str, used| {
         let (shown, _) = folders.run(Some(id), &folders.data(folder, model, used));
-        assert_eq!(shown, b"line");
+        assert_eq!(shown, b"");
         registry.reported(id).unwrap().details.unwrap()
     };
-    let details = |folder: &str, model: &str, context| Details {
+    let details = |folder: &str, branch: Option<&str>, model: &str, context| Details {
         folder: Some(folder.into()),
+        branch: branch.map(String::from),
         model: Some(model.into()),
         context,
     };
@@ -206,14 +152,18 @@ fn the_app_gets_the_folder_the_model_and_the_context_use_of_the_session() {
     // Before the first answer the context use is empty. The owner then changes the model.
     assert_eq!(
         known("project", "Opus 5.5", None),
-        details("./", "Opus 5.5", None)
+        details("./", Some("trunk"), "Opus 5.5", None)
     );
     let moved = known("project/src/app", "Sonnet 5.5", Some(41));
-    assert_eq!(moved, details("src/app", "Sonnet 5.5", Some(41)));
+    assert_eq!(
+        moved,
+        details("src/app", Some("trunk"), "Sonnet 5.5", Some(41))
+    );
+    // A folder outside git has no branch.
     let outside = folders.0.join("other").to_string_lossy().into_owned();
     assert_eq!(
         known("other", "Sonnet 5.5", Some(42)),
-        details(&outside, "Sonnet 5.5", Some(42))
+        details(&outside, None, "Sonnet 5.5", Some(42))
     );
     // Data with none of the fields gives empty details, and other data changes nothing.
     folders.run(Some(id), "{}");

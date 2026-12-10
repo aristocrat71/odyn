@@ -58,7 +58,7 @@ pub fn status_line_command(cli: &Path) -> String {
 
 /// The content of the settings file. The session comes from the environment of
 /// each hook, so one file serves every session. `owner` is the owner's own status line
-/// setting: Odyn's command shows that line, so it takes the same space and the same timer.
+/// setting: Odyn's command takes its place, so it refreshes on the same timer.
 pub fn settings(cli: &Path, owner: Option<&Value>) -> Value {
     let hook = json!({ "type": "command", "command": command(cli), "timeout": TIMEOUT_SECONDS });
     let entry = json!([{ "hooks": [hook] }]);
