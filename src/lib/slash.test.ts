@@ -52,3 +52,17 @@ test("left goes up one folder of the mention", () => {
   expect(upMention("@REA")).toBe("@");
   expect(upMention("no mention")).toBeNull();
 });
+
+test("a path with a space is a quoted mention, open in a folder", () => {
+  expect(isMention('@"spec docs/')).toBe(true);
+  expect(isMention('see @"spec docs/Tre')).toBe(true);
+  const folder = completedMention("@spec", '❯ @"spec docs/"');
+  expect(folder).toEqual({ text: '@"spec docs/', keys: "\x7f".repeat(14) + '@"spec docs/' });
+  const file = completedMention('@"spec docs/Tre', '❯ @"spec docs/Trellis Plan.html"');
+  expect(file?.text).toBe('@"spec docs/Trellis Plan.html" ');
+  const resource = completedMention("@x", '❯ @"claude.ai Figma:file://figma/docs/');
+  expect(resource?.text).toBe('@"claude.ai Figma:file://figma/docs/');
+  expect(upMention('@"spec docs/sub/')).toBe('@"spec docs/');
+  expect(upMention('@"spec docs/Tre')).toBe('@"spec docs/');
+  expect(upMention('@"spec docs/')).toBe("@");
+});

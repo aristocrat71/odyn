@@ -6,8 +6,11 @@ const BACKSPACE = "\x7f";
 /** True for text that Claude Code's command menu answers: one line that starts with "/". */
 export const isSlash = (text: string) => text.startsWith("/") && !text.includes("\n");
 
+/** An "@" mention at the end. A path with a space is in quotes, which stay open in a folder. */
+export const MENTION = /(^|\s)@("[^"]*"?|\S*)$/;
+
 /** True while the last word of one line is an "@" mention, as of a file. */
-export const isMention = (text: string) => !text.includes("\n") && /(^|\s)@\S*$/.test(text);
+export const isMention = (text: string) => !text.includes("\n") && MENTION.test(text);
 
 /** The keys that turn the box's text `from` into `to`: backspaces, then the new end. */
 export function retype(from: string, to: string): string {
@@ -28,20 +31,23 @@ export function completed(box: string): { text: string; keys: string } | null {
 
 /** After Tab, the mention that Claude Code completed in its box takes the place of the one
  * in `text`. `keys` types the whole text again over the box. A folder stays open, without the
- * space, so that Claude Code lists what is in it. */
+ * space or the closing quote, so that Claude Code lists what is in it. */
 export function completedMention(text: string, box: string): { text: string; keys: string } | null {
-  const mention = box.match(/@("[^"]*"|\S+)/g)?.at(-1);
+  const mention = box.match(/@("[^"]*"?|\S+)/g)?.at(-1);
   if (!mention || !isMention(text)) return null;
-  const done = text.replace(/@\S*$/, mention);
-  const next = mention.endsWith("/") ? done : `${done} `;
+  const at = text.length - text.match(MENTION)![2].length - 1;
+  const done = text.slice(0, at) + mention;
+  const next = /\/"?$/.test(mention) ? done.replace(/"$/, "") : `${done} `;
   return { text: next, keys: BACKSPACE.repeat([...done].length + 1) + next };
 }
 
 /** The mention one folder up: "@src/lib/" and "@src/li" become "@src/", "@src/" becomes "@". */
 export function upMention(text: string): string | null {
-  const mention = /@\S*$/.exec(text);
-  if (!mention || !isMention(text)) return null;
-  const path = mention[0].slice(1).replace(/\/$/, "");
+  const found = text.match(MENTION);
+  if (!found) return null;
+  const quoted = found[2].startsWith('"');
+  const path = found[2].replace(/^"|"$/g, "").replace(/\/$/, "");
   const cut = path.lastIndexOf("/");
-  return text.slice(0, mention.index) + "@" + (cut < 0 ? "" : path.slice(0, cut + 1));
+  const up = cut < 0 ? "" : (quoted ? '"' : "") + path.slice(0, cut + 1);
+  return text.slice(0, text.length - found[2].length) + up;
 }
