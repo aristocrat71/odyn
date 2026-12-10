@@ -2,7 +2,9 @@
   import { tick } from "svelte";
   import type { Named } from "$lib/route";
   import { hear as heardInto, plan, type Act, type Around } from "$lib/talk";
-  import { imagePasteKey, isImagePaste, routeKey } from "$lib/terminal/keys";
+  import { isImagePaste, routeKey } from "$lib/terminal/keys";
+  import * as pictureFiles from "$lib/pictures";
+  import { kept, nextNumber, pieces, tag, thumbnail, type Piece, type Picture } from "$lib/pictures";
   import type { OdynAction, Platform } from "$lib/terminal/keys";
 
   type Props = {
@@ -13,8 +15,8 @@
     around: Around;
     /** The owner pressed Enter on a command for Odyn itself. */
     ondo: (act: Act) => void;
-    /** The owner pressed Enter: send the text as one command. `id` null: to the open agent. */
-    onsend: (text: string, id: string | null) => void;
+    /** The owner pressed Enter: send the command, with its pictures. `id` null: to the open agent. */
+    onsend: (parts: Piece[], id: string | null) => void;
     /** A key that goes to the session even from here, as bytes. */
     onkey: (bytes: string) => void;
     /** A shortcut of Odyn that also works from here, such as ⌃Tab. */
@@ -49,6 +51,15 @@
   /** True after the owner chose the open agent for a text that names another one. */
   let direct = $state(false);
   const next = $derived(plan({ text, heard: null }, agents, direct, around));
+  let pictures = $state<Picture[]>([]);
+  let pictureProblem = $state<string | null>(null);
+  // A picture goes when its tag leaves the text, and its thumbnail leaves memory.
+  $effect(() => {
+    const left = kept(text, pictures);
+    if (left.length === pictures.length) return;
+    for (const picture of pictures) if (!left.includes(picture)) URL.revokeObjectURL(picture.url);
+    pictures = left;
+  });
   // That choice is for one text only.
   $effect(() => {
     if (!text.trim()) direct = false;
@@ -87,7 +98,7 @@
     } else if (action === "submit") {
       if (next.act === undefined && !next.send) return;
       if (next.act !== undefined) ondo(next.act);
-      else if (next.send) onsend(next.send.text, next.send.id);
+      else if (next.send) onsend(pieces(next.send.text, pictures), next.send.id);
       text = "";
     } else if (action === "clear") {
       text = "";
@@ -97,16 +108,61 @@
     }
   }
 
-  // A text field cannot hold an image. Claude Code reads it from the clipboard itself.
-  function onpaste(event: ClipboardEvent) {
-    if (!isImagePaste([...(event.clipboardData?.items ?? [])])) return;
+  // A text field cannot hold a picture. It goes to a file, and its tag into the text.
+  async function onpaste(event: ClipboardEvent) {
+    const items = [...(event.clipboardData?.items ?? [])];
+    if (!isImagePaste(items)) return;
     event.preventDefault();
-    onkey(imagePasteKey(platform));
+    pictureProblem = null;
+    const images = items.filter((item) => item.kind === "file").map((item) => item.getAsFile());
+    for (const image of images) if (image?.type.startsWith("image/")) await addPicture(image);
+  }
+
+  async function addPicture(image: File) {
+    try {
+      const [path, url] = await Promise.all([pictureFiles.save(image), thumbnail(image)]);
+      const n = nextNumber(pictures);
+      pictures = [...pictures, { n, path, url }];
+      insert(tag(n));
+    } catch (error) {
+      pictureProblem = String(error);
+    }
+  }
+
+  /** Puts words at the cursor, with a space on each side. */
+  function insert(words: string) {
+    const before = text.slice(0, input.selectionStart);
+    const space = before && !/\s$/.test(before) ? " " : "";
+    const at = before.length + space.length + words.length + 1;
+    text = `${before}${space}${words} ${text.slice(input.selectionEnd)}`;
+    void tick().then(() => input.setSelectionRange(at, at));
+  }
+
+  function removePicture(n: number) {
+    text = text.includes(`${tag(n)} `) ? text.replace(`${tag(n)} `, "") : text.replace(tag(n), "");
+    input.focus();
   }
 </script>
 
 <!-- The talk bar of the mock. While the microphone records, it shows the mock's live state. -->
 <div id="talk" class:live class:busy={busy && !live}>
+  {#if pictures.length || pictureProblem}
+    <div class="pics">
+      {#each pictures as picture (picture.n)}
+        <figure>
+          <img src={picture.url} alt={tag(picture.n)} />
+          <button
+            type="button"
+            tabindex="-1"
+            aria-label="Remove {tag(picture.n)}"
+            onclick={() => removePicture(picture.n)}>×</button
+          >
+          <figcaption>{tag(picture.n)}</figcaption>
+        </figure>
+      {/each}
+      {#if pictureProblem}<span class="problem">{pictureProblem}</span>{/if}
+    </div>
+  {/if}
   {#if next.to}
     <!-- The "To" label of the mock's style sheet, also for what Odyn does itself. A press
          gives the text to the open agent. -->
@@ -160,6 +216,7 @@
   /* One line of text gives the mock's bar: 48px high, with everything centred. */
   #talk {
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-end;
     gap: 12px;
     min-height: 48px;
@@ -167,6 +224,47 @@
     background: var(--well);
     border: 1px solid var(--line);
     border-radius: 24px;
+  }
+  /* Pasted pictures sit above the text, each with its tag under it. */
+  .pics {
+    flex-basis: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+    padding: 12px 0 2px;
+  }
+  .pics figure {
+    position: relative;
+    margin: 0;
+  }
+  .pics img {
+    display: block;
+    height: 64px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+  .pics figcaption {
+    margin-top: 4px;
+    color: var(--dim);
+    font-size: 12px;
+    text-align: center;
+  }
+  .pics button {
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    width: 18px;
+    height: 18px;
+    border-radius: 9px;
+    background: var(--ink);
+    color: var(--bg);
+    font-size: 12px;
+    line-height: 18px;
+  }
+  .pics .problem {
+    color: var(--wait);
+    font-size: 12px;
   }
   #talk:focus-within {
     border-color: var(--accent);

@@ -16,9 +16,10 @@
     [mac ? "⌘J" : "Ctrl+J", "Go to the next agent that waits on you"],
     ["Esc", "Goes to the open agent: interrupt, close a menu"],
     [mac ? "⌥T, ⌥W" : "Alt+T, Alt+W", "New agent, close agent"],
-    [mac ? "⌘T" : "Ctrl+T", "New agent, opened large"],
+    [mac ? "⌘T" : "Ctrl+T", "New agent"],
     [mac ? "⌘O" : "Ctrl+O", "Add a project"],
     ["↑, ↓, Enter", "Go to the open agent's menu, such as /resume, when the bar is empty"],
+    [mac ? "⌘V" : "Ctrl+V", "Paste a picture into the bar. Its tag, such as [image 1], marks its place"],
   ]);
   // Not in the mock. A command for Odyn is the whole text: one more word, and it is for the agent.
   const say = [

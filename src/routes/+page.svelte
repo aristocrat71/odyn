@@ -15,6 +15,7 @@
   import * as hotkey from "$lib/hotkey";
   import type { Act } from "$lib/talk";
   import * as mic from "$lib/mic";
+  import { send as sendPieces, type Piece } from "$lib/pictures";
   import * as store from "$lib/projects";
   import Terminal from "$lib/terminal/Terminal.svelte";
   import { begin, step, target, touch, type Cycle } from "$lib/mru";
@@ -356,10 +357,11 @@
 
   /** Sends a command to the open agent, or to a named one of the open project. That one
    * gets the text where it is: no other agent opens. */
-  function sendCommand(text: string, named: string | null) {
+  function sendCommand(parts: Piece[], named: string | null) {
     const to = named === null ? open : here.find((agent) => agent.id === named);
     if (!open || !running || to?.status !== "running") return;
-    live.get(to.id)?.session?.send(text);
+    const session = live.get(to.id)?.session;
+    if (session) void sendPieces(session, parts, () => panes[to.id]?.boxText() ?? "");
     panes[to.id]?.scrollToBottom();
   }
 
