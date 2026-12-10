@@ -1,7 +1,9 @@
 <script lang="ts">
   import AgentMeta from "$lib/AgentMeta.svelte";
   import { closedLine, glyph, oneLine, statusLabel, type Agent } from "$lib/agents";
+  import { matches, MOST_FOUND, type Conversation } from "$lib/search";
   import type { ClosedInfo } from "$lib/terminal/pty";
+  import { localMoment } from "$lib/time";
 
   type Props = {
     agents: Agent[];
@@ -18,11 +20,44 @@
     onclose: (id: string) => void;
     /** The owner asks to rename an agent, with a right click. */
     onedit: (id: string, entry: HTMLElement) => void;
+    /** Claude Code's saved conversations of the project. Loaded when the search starts. */
+    conversations: Conversation[];
+    onsearch: () => void;
+    /** The owner picked a saved conversation: a new agent continues it. */
+    onresume: (conversation: string) => void;
   };
-  let { agents, closed, openId, onwall, oncreate, onopen, onreopen, onclose, onedit }: Props =
-    $props();
-  const running = $derived(agents.filter((agent) => agent.status !== "stopped"));
-  const stopped = $derived(agents.filter((agent) => agent.status === "stopped"));
+  let {
+    agents,
+    closed,
+    openId,
+    onwall,
+    oncreate,
+    onopen,
+    onreopen,
+    onclose,
+    onedit,
+    conversations,
+    onsearch,
+    onresume,
+  }: Props = $props();
+  let query = $state("");
+  const searching = $derived(query.trim() !== "");
+  const named = <T extends { name: string }>(list: T[]) =>
+    searching ? list.filter((one) => matches(query, one.name)) : list;
+  const running = $derived(named(agents.filter((agent) => agent.status !== "stopped")));
+  const stopped = $derived(named(agents.filter((agent) => agent.status === "stopped")));
+  const shownClosed = $derived(named(closed));
+  const found = $derived(
+    searching
+      ? conversations.filter((one) => matches(query, one.title, one.prompt)).slice(0, MOST_FOUND)
+      : [],
+  );
+
+  function searchKey(event: KeyboardEvent) {
+    if (event.key !== "Escape") return;
+    query = "";
+    (event.currentTarget as HTMLInputElement).blur();
+  }
 
   function edit(event: MouseEvent, id: string) {
     event.preventDefault();
@@ -37,6 +72,16 @@
   <button class="rall" aria-current={openId === null} onclick={onwall}>
     <span>All agents</span><span>{agents.length}</span>
   </button>
+  <input
+    class="rsearch"
+    type="search"
+    placeholder="Search agents and conversations"
+    aria-label="Search agents and saved conversations"
+    spellcheck="false"
+    bind:value={query}
+    onfocus={onsearch}
+    onkeydown={searchKey}
+  />
   <button class="rnew" onclick={oncreate}>
     <span aria-hidden="true">+</span>Start a new agent
   </button>
@@ -44,7 +89,9 @@
     {#each running as agent (agent.id)}
       {@render entry(agent)}
     {:else}
-      <p class="rnone">{agents.length ? "No agent runs." : "No agents yet."}</p>
+      {#if !searching}
+        <p class="rnone">{agents.length ? "No agent runs." : "No agents yet."}</p>
+      {/if}
     {/each}
   </div>
   {#if stopped.length}
@@ -60,15 +107,29 @@
       {/each}
     </div>
   {/if}
-  {#if closed.length}
+  {#if shownClosed.length}
     <div class="rlist">
       <div class="rhead"><span>Closed</span></div>
-      {#each closed as agent (agent.id)}
+      {#each shownClosed as agent (agent.id)}
         <button class="rs" aria-label="Resume {agent.name}" onclick={() => onreopen(agent.id)}>
           <span class="st stopped" aria-hidden="true"></span>
           <b>{agent.name}</b>
           <small>{closedLine(agent.closed_at)}</small>
         </button>
+      {/each}
+    </div>
+  {/if}
+  {#if searching}
+    <div class="rlist">
+      <div class="rhead"><span>Saved conversations</span></div>
+      {#each found as one (one.id)}
+        <button class="rs" title={one.prompt} onclick={() => onresume(one.id)}>
+          <span class="st stopped" aria-hidden="true"></span>
+          <b>{one.title || one.prompt}</b>
+          <small>{localMoment(one.changed)}{one.title ? ` · ${one.prompt}` : ""}</small>
+        </button>
+      {:else}
+        <p class="rnone">No saved conversation has these words.</p>
       {/each}
     </div>
   {/if}
@@ -135,6 +196,27 @@
     border-radius: 6px;
     font-weight: 500;
     text-align: left;
+  }
+  .rsearch {
+    width: 100%;
+    padding: 6px 8px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    outline: 0;
+    background: var(--bg);
+    color: inherit;
+    font: inherit;
+  }
+  .rsearch:focus {
+    border-color: var(--accent);
+  }
+  .rsearch::placeholder {
+    color: var(--dim);
+  }
+  .rs b {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
   .rlist {
     display: grid;

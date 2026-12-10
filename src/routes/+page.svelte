@@ -15,6 +15,7 @@
   import * as hotkey from "$lib/hotkey";
   import type { Act } from "$lib/talk";
   import * as mic from "$lib/mic";
+  import { listConversations, type Conversation } from "$lib/search";
   import { send as sendPieces, type Piece } from "$lib/pictures";
   import { isOwnerNamed, markOwnerNamed, nameChoices, titleName } from "$lib/title";
   import * as store from "$lib/projects";
@@ -248,8 +249,22 @@
     if (projectId || (await addProject())) await create(projectId!);
   }
 
-  /** Starts an agent. In the project on screen it opens full screen at once. */
-  async function create(inProject: string) {
+  /** Claude Code's saved conversations of the open project, for the search of the left bar. */
+  let conversations = $state<Conversation[]>([]);
+  async function loadConversations() {
+    const of = projectId;
+    if (!of) return;
+    const found = await listConversations(of).catch(() => []);
+    if (of === projectId) conversations = found;
+  }
+  $effect(() => {
+    void projectId;
+    conversations = [];
+  });
+
+  /** Starts an agent. In the project on screen it opens full screen at once.
+   * With `conversation`, the agent continues that saved conversation of Claude Code. */
+  async function create(inProject: string, conversation: string | null = null) {
     problem = null;
     const queue: Uint8Array[] = [];
     let id = "";
@@ -258,7 +273,9 @@
     const onExit = (ended: pty.Ended) => (id ? exited(id, ended, true) : (early = ended));
     try {
       const large = inProject === projectId;
-      const session = await pty.startClaude(inProject, startSize(large), onOutput, onExit);
+      const size = startSize(large);
+      const session = await pty.startClaude(inProject, size, onOutput, onExit, conversation);
+      conversations = conversations.filter((one) => one.id !== conversation);
       id = session.info.id;
       live.set(id, { session, ready: false, queue });
       agents.push(agentOf(session.info));
@@ -447,7 +464,10 @@
       return;
     }
     // The talk bar routes its own keys, and gives Odyn's shortcuts to `odyn`.
-    if (event.target instanceof HTMLTextAreaElement) return;
+    // The search field of the left bar takes its own keys too.
+    if (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement) {
+      return;
+    }
     const pane = open && panes[open.id];
     const appCursor = pane?.appCursor() ?? false;
     const action = routeKey(event, platform, open ? { at: "pane", appCursor } : { at: "wall" });
@@ -545,6 +565,9 @@
     onwall={() => (openId = null)}
     oncreate={() => newAgent()}
     onclose={close}
+    {conversations}
+    onsearch={loadConversations}
+    onresume={(conversation) => projectId && create(projectId, conversation)}
     onopen={openAgent}
     onedit={(id, entry) => edit("agent", id, entry)}
   />
