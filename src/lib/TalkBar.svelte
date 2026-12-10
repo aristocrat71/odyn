@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import type { Named } from "$lib/route";
   import { hear as heardInto, plan, type Act, type Around } from "$lib/talk";
   import { isImagePaste, routeKey, talkKeyName } from "$lib/terminal/keys";
   import * as pictureFiles from "$lib/pictures";
   import { kept, nextNumber, pieces, tag, thumbnail, type Piece, type Picture } from "$lib/pictures";
   import type { OdynAction, Platform } from "$lib/terminal/keys";
+  import { completed, isSlash, retype } from "$lib/slash";
 
   type Props = {
     platform: Platform;
@@ -23,6 +24,12 @@
     onodyn: (action: OdynAction) => void;
     /** The open program's cursor key mode, for the arrows that go to it from an empty bar. */
     appCursor: () => boolean;
+    /** The text of Claude Code's input box, or "" when the screen shows none. */
+    boxText: () => string;
+    /** The open agent, whose box takes a "/" command while it is typed. */
+    target: string | null;
+    /** Types into the box of the agent `id`, which need not be open any more. */
+    ontype: (id: string, bytes: string) => void;
     /** True while the microphone records. */
     live: boolean;
     /** True while a recording becomes text, when that takes time to notice. */
@@ -39,11 +46,16 @@
     onkey,
     onodyn,
     appCursor,
+    boxText,
+    target,
+    ontype,
     live,
     busy,
     ontalk,
   }: Props = $props();
 
+  /** How long Claude Code gets to complete a command after Tab. */
+  const COMPLETE_WAIT = 120;
   let text = $state("");
   /** The last transcript, to know whether the owner has changed it. */
   let heard: string | null = null;
@@ -64,6 +76,53 @@
   $effect(() => {
     if (!text.trim()) direct = false;
   });
+
+  /** What the bar typed into Claude Code's box for a "/" command, so its menu shows. */
+  let mirrored = "";
+  let mirroredIn: string | null = null;
+  $effect(() => {
+    const wanted = isSlash(text) && !pictures.length ? text : "";
+    const id = target;
+    untrack(() => mirror(wanted, id));
+  });
+
+  function mirror(wanted: string, id: string | null) {
+    if (mirrored && mirroredIn !== id) {
+      ontype(mirroredIn!, retype(mirrored, ""));
+      mirrored = "";
+    }
+    // With no box on the screen, as while Claude Code asks a question, nothing is typed.
+    if (wanted === mirrored || !id || (!mirrored && !boxText())) return;
+    ontype(id, retype(mirrored, wanted));
+    [mirrored, mirroredIn] = [wanted, id];
+  }
+
+  /** A key for Claude Code's command menu while a "/" command is in its box. */
+  function menuKey(event: KeyboardEvent): boolean {
+    const plain = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+    if (!mirrored || event.isComposing || !plain) return false;
+    const arrow = appCursor() ? "\x1bO" : "\x1b[";
+    if (event.key === "ArrowUp") onkey(arrow + "A");
+    else if (event.key === "ArrowDown") onkey(arrow + "B");
+    else if (event.key === "Tab" && !text.includes(" ")) void complete();
+    else if (event.key === "Enter") {
+      // Claude Code runs the command in its box, or the one picked in its menu.
+      onkey("\r");
+      mirrored = text = "";
+    } else return false;
+    event.preventDefault();
+    return true;
+  }
+
+  /** Tab: Claude Code completes the command in its box, and the bar takes it over. */
+  async function complete() {
+    onkey("\t");
+    await new Promise((done) => setTimeout(done, COMPLETE_WAIT));
+    const done = completed(boxText());
+    if (!done || !mirrored) return;
+    onkey(done.keys);
+    mirrored = text = done.text;
+  }
 
   export function focus() {
     input.focus();
@@ -88,6 +147,7 @@
   });
 
   function onkeydown(event: KeyboardEvent) {
+    if (menuKey(event)) return;
     const hasSelection = input.selectionStart !== input.selectionEnd;
     const place = { at: "talk" as const, hasSelection, empty: !text, appCursor: appCursor() };
     const action = routeKey(event, platform, place);

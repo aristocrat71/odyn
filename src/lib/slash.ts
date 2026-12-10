@@ -1,0 +1,24 @@
+// A command that starts with "/" goes into Claude Code's own input box while the owner types
+// it. Claude Code then shows its own command menu, which the pane leaves uncovered.
+
+const BACKSPACE = "\x7f";
+
+/** True for text that Claude Code's command menu answers: one line that starts with "/". */
+export const isSlash = (text: string) => text.startsWith("/") && !text.includes("\n");
+
+/** The keys that turn the box's text `from` into `to`: backspaces, then the new end. */
+export function retype(from: string, to: string): string {
+  const [old, wanted] = [[...from], [...to]];
+  let same = 0;
+  while (same < old.length && same < wanted.length && old[same] === wanted[same]) same++;
+  return BACKSPACE.repeat(old.length - same) + wanted.slice(same).join("");
+}
+
+/** After Tab, the command that Claude Code completed in its box, with a space to go on.
+ * The box also shows a hint for the arguments, such as "[model]", which is not taken. */
+export function completed(box: string): { text: string; keys: string } | null {
+  const command = box.split(/\s+/).find((word) => word.startsWith("/"));
+  if (!command) return null;
+  const text = `${command} `;
+  return { text, keys: BACKSPACE.repeat([...command].length + 1) + text };
+}

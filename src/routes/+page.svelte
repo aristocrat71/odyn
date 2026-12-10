@@ -717,6 +717,9 @@
       around={{ projects, open: open ?? null }}
       ondo={act}
       appCursor={() => (open && panes[open.id]?.appCursor()) ?? false}
+      boxText={() => (open && running && panes[open.id]?.boxText()) || ""}
+      target={open && running ? open.id : null}
+      ontype={(id, bytes) => live.get(id)?.session?.write(bytes)}
       onsend={sendCommand}
       onkey={sendKeys}
       onodyn={odyn}
