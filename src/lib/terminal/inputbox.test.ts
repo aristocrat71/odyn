@@ -1,6 +1,6 @@
 // @ts-expect-error bun has the test runner built in, and its types are not installed
 import { expect, test } from "bun:test";
-import { inputBox } from "./inputbox";
+import { coverEnd, inputBox } from "./inputbox";
 
 const COLS = 100;
 const RULE = "─".repeat(COLS);
@@ -48,4 +48,11 @@ test("a short rule in the output is not the box", () => {
 test("with two boxes on the screen, the lower one is the live one", () => {
   const lines = [RULE, "❯ old", RULE, "output", RULE, "❯ ", RULE];
   expect(inputBox(lines, COLS)).toEqual({ from: 4, to: 6 });
+});
+
+test("the cover runs to the bottom over the mode row, but leaves the command menu", () => {
+  expect(coverEnd(START, { to: 7 })).toBe(START.length - 1);
+  const menu = [RULE, "❯ /mo", RULE, "  /model     Set the AI model", "  /mode      Pick a mode"];
+  expect(coverEnd(menu, { to: 2 })).toBe(2);
+  expect(coverEnd([RULE, "❯ ", RULE], { to: 2 })).toBe(2);
 });

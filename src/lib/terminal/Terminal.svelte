@@ -6,7 +6,7 @@
   import { WebLinksAddon } from "@xterm/addon-web-links";
   import { WebglAddon } from "@xterm/addon-webgl";
   import "@xterm/xterm/css/xterm.css";
-  import { inputBox } from "./inputbox";
+  import { coverEnd, inputBox } from "./inputbox";
   import { webUrl } from "./links";
   import { fontFamily, readTheme } from "./theme";
 
@@ -159,14 +159,14 @@
     }
     const buffer = t.buffer.active;
     const line = (row: number) => buffer.getLine(buffer.viewportY + row)?.translateToString(true);
-    const box = inputBox(Array.from({ length: t.rows }, (_, row) => line(row) ?? ""), t.cols);
+    const lines = Array.from({ length: t.rows }, (_, row) => line(row) ?? "");
+    const box = inputBox(lines, t.cols);
     cover.hidden = !box;
     if (!box) return;
     // xterm sets this height itself, so reading it costs no layout.
     const rowHeight = (parseFloat(screen.style.height) || screen.clientHeight) / t.rows;
     cover.style.top = `${box.from * rowHeight}px`;
-    // Claude Code's mode row and hints sit under the box, so the cover runs to the bottom.
-    cover.style.height = `${(t.rows - box.from) * rowHeight}px`;
+    cover.style.height = `${(coverEnd(lines, box) - box.from + 1) * rowHeight}px`;
   }
 
   // A tile and the open pane differ in size, so every change of place measures again.

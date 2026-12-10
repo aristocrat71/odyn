@@ -20,3 +20,10 @@ export function inputBox(lines: string[], cols: number): { from: number; to: num
   }
   return null;
 }
+
+/** The last row to cover: the box, then the mode row and hints under it. When Claude Code's
+ * command menu takes their place, only the box is covered and the menu stays in sight. */
+export function coverEnd(lines: string[], box: { to: number }): number {
+  const below = lines[box.to + 1]?.trimStart() ?? "";
+  return below.startsWith("/") ? box.to : lines.length - 1;
+}
