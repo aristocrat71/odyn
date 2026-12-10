@@ -10,7 +10,23 @@ mod speech;
 mod store;
 
 use odyn_core::Registry;
-use tauri::{Manager, RunEvent, WindowEvent};
+use tauri::{Manager, PhysicalPosition, PhysicalSize, RunEvent, WebviewWindow, WindowEvent};
+
+const SCREEN_SHARE: f64 = 0.8;
+
+// The window starts hidden, so it shows once, already at its size.
+fn fit_to_screen(window: &WebviewWindow) -> tauri::Result<()> {
+    if let Some(monitor) = window.current_monitor()? {
+        let area = monitor.work_area();
+        let width = (area.size.width as f64 * SCREEN_SHARE) as u32;
+        let height = (area.size.height as f64 * SCREEN_SHARE) as u32;
+        window.set_size(PhysicalSize::new(width, height))?;
+        let x = area.position.x + ((area.size.width - width) / 2) as i32;
+        let y = area.position.y + ((area.size.height - height) / 2) as i32;
+        window.set_position(PhysicalPosition::new(x, y))?;
+    }
+    window.show()
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -27,6 +43,9 @@ pub fn run() {
             speech::rest_when_idle(app.handle());
             app.manage(hotkey::take(app.handle()));
             notify::listen(app);
+            if let Some(window) = app.get_webview_window("main") {
+                fit_to_screen(&window)?;
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
