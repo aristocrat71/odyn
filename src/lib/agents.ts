@@ -103,11 +103,6 @@ export function startLabel(agent: Agent): "Resume" | "Start again" {
   return agent.resumable ? "Resume" : "Start again";
 }
 
-/** The line under a closed agent. The mock shows the last command: Odyn does not read it. */
-export function closedLine(closedAt: string, clock = localTime): string {
-  return `Closed at ${clock(closedAt)}`;
-}
-
 function waitingLine({ reason, tool }: Report): string {
   if (reason === "failed") return "Stopped on an error";
   if (reason !== "permission") return "Needs an answer";

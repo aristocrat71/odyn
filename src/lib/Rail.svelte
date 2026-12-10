@@ -1,21 +1,16 @@
 <script lang="ts">
   import AgentMeta from "$lib/AgentMeta.svelte";
-  import { closedLine, glyph, oneLine, statusLabel, type Agent } from "$lib/agents";
+  import { glyph, oneLine, statusLabel, type Agent } from "$lib/agents";
   import { matches, MOST_FOUND, type Conversation } from "$lib/search";
-  import type { ClosedInfo } from "$lib/terminal/pty";
   import { localMoment } from "$lib/time";
 
   type Props = {
     agents: Agent[];
-    /** The closed agents of the open project that can be resumed, newest first. */
-    closed: ClosedInfo[];
     /** The agent that is open full screen. Null on the wall. */
     openId: string | null;
     onwall: () => void;
     oncreate: () => void;
     onopen: (id: string) => void;
-    /** The owner asks to resume a closed agent. */
-    onreopen: (id: string) => void;
     /** The owner closes a stopped agent with its ×. */
     onclose: (id: string) => void;
     /** The owner asks to rename an agent, with a right click. */
@@ -28,12 +23,10 @@
   };
   let {
     agents,
-    closed,
     openId,
     onwall,
     oncreate,
     onopen,
-    onreopen,
     onclose,
     onedit,
     conversations,
@@ -46,7 +39,6 @@
     searching ? list.filter((one) => matches(query, one.name)) : list;
   const running = $derived(named(agents.filter((agent) => agent.status !== "stopped")));
   const stopped = $derived(named(agents.filter((agent) => agent.status === "stopped")));
-  const shownClosed = $derived(named(closed));
   const found = $derived(
     searching
       ? conversations.filter((one) => matches(query, one.title, one.prompt)).slice(0, MOST_FOUND)
@@ -66,7 +58,7 @@
 </script>
 
 <!-- The left bar of the mock. `agents` are those of the open project. Stopped agents
-     have their own section, as closed ones do. -->
+     have their own section. A closed agent's conversation is found by the search. -->
 <nav id="rail" aria-label="Agents in the open project">
   <div class="brand">odyn</div>
   <button class="rall" aria-current={openId === null} onclick={onwall}>
@@ -104,18 +96,6 @@
             >×</button
           >
         </div>
-      {/each}
-    </div>
-  {/if}
-  {#if shownClosed.length}
-    <div class="rlist">
-      <div class="rhead"><span>Closed</span></div>
-      {#each shownClosed as agent (agent.id)}
-        <button class="rs" aria-label="Resume {agent.name}" onclick={() => onreopen(agent.id)}>
-          <span class="st stopped" aria-hidden="true"></span>
-          <b>{agent.name}</b>
-          <small>{closedLine(agent.closed_at)}</small>
-        </button>
       {/each}
     </div>
   {/if}

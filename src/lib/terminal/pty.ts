@@ -112,15 +112,6 @@ export function closeSession(id: string): Promise<ClosedInfo[]> {
   return invoke<ClosedInfo[]>("pty_stop", { id });
 }
 
-/** The closed sessions that can be resumed, newest first. */
-export function closedSessions(): Promise<ClosedInfo[]> {
-  return invoke<ClosedInfo[]>("pty_closed");
-}
-
-/** Lists a closed session again, stopped. Nothing starts. */
-export function reopenSession(id: string): Promise<SessionInfo> {
-  return invoke<SessionInfo>("pty_reopen", { id });
-}
 
 /** A new status of a session. `status` is null when its program started again. */
 export type StatusChange = { id: string; status: Report | null };

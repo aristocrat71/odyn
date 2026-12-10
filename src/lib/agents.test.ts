@@ -1,6 +1,6 @@
 // @ts-expect-error bun has the test runner built in, and its types are not installed
 import { expect, test } from "bun:test";
-import { agentOf, closedLine, glyph, meta, oneLine } from "./agents";
+import { agentOf, glyph, meta, oneLine } from "./agents";
 import { startLabel, statusLabel, tally } from "./agents";
 import type { Agent, Details, Report } from "./agents";
 
@@ -50,9 +50,6 @@ test("an agent with a known conversation offers Resume, as in the mock", () => {
   const ended = agentOf({ ...info, resumable: true, state: { type: "exited", code: 0 } });
   expect(startLabel(ended)).toBe("Resume");
   expect(oneLine(ended)).toBe("Ended. Open it to resume.");
-  expect(closedLine("2026-12-04T10:15:00Z", (utc) => `<${utc}>`)).toBe(
-    "Closed at <2026-12-04T10:15:00Z>",
-  );
 });
 
 test("a session whose program ended is an ended agent with its exit code", () => {

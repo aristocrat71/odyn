@@ -48,8 +48,6 @@
   let projectId = $state<string | null>(null);
   /** Every agent of every project. */
   let agents = $state<Agent[]>([]);
-  /** The closed agents of every project that can be resumed, newest first. */
-  let closed = $state<pty.ClosedInfo[]>([]);
   /** The agent that is open full screen. Null shows the wall. */
   let openId = $state<string | null>(null);
   /** A sentence about something that failed. `retry`: the project to start a new agent in.
@@ -225,7 +223,6 @@
     }
     for (const agent of mine) live.delete(agent.id);
     agents = agents.filter((agent) => agent.project !== id);
-    closed = closed.filter((agent) => agent.project !== id);
     if (id === projectId) {
       projectId = store.neighbour(projects, id);
       openId = null;
@@ -346,27 +343,10 @@
     }
   }
 
-  /** Lists a closed agent again and resumes its conversation, as in the mock. */
-  async function reopen(id: string) {
-    try {
-      const info = await pty.reopenSession(id);
-      closed = closed.filter((agent) => agent.id !== id);
-      live.set(id, { ready: false, queue: [] });
-      agents.push(agentOf(info));
-      const agent = agents.find((agent) => agent.id === id);
-      // As in the mock: it resumes on the wall, and large only when another agent is open.
-      if (agent && openId) openAgent(id);
-      if (agent) await restart(agent);
-    } catch (error) {
-      problem = { sentence: String(error) };
-    }
-  }
-
   /** Stops the agent's program and removes the agent. The others are not touched.
-   * An agent with a known conversation goes to the "Closed" list of the left bar. */
+   * Its conversation stays in Claude Code, and the search of the left bar finds it. */
   function close(id: string) {
-    const closing = pty.closeSession(id).then((now) => (closed = now));
-    closing.catch((error) => console.warn("close agent", error));
+    pty.closeSession(id).catch((error) => console.warn("close agent", error));
     live.delete(id);
     agents = agents.filter((agent) => agent.id !== id);
     recent = recent.filter((other) => other !== id);
@@ -513,7 +493,6 @@
       projects = known;
       projectId ??= known[0]?.id ?? null;
     });
-    void pty.closedSessions().then((known) => (closed = known));
     void store.storeProblem().then((known) => (unsaved = known));
     const watching = store.onStoreProblem((now) => (unsaved = now));
     // The hooks of each agent report its status to the core, and the core sends it here.
@@ -559,8 +538,6 @@
 <div class="app">
   <Rail
     agents={here}
-    closed={closed.filter((agent) => agent.project === projectId)}
-    onreopen={reopen}
     {openId}
     onwall={() => (openId = null)}
     oncreate={() => newAgent()}
