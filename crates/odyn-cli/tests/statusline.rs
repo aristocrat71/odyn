@@ -165,6 +165,35 @@ fn the_app_gets_the_folder_the_branch_the_model_and_the_context_use_of_the_sessi
         known("other", "Sonnet 5.5", Some(42)),
         details(&outside, None, "Sonnet 5.5", Some(42))
     );
+    // A branch shows after the branch it was made from.
+    let project = folders.0.join("project");
+    let git = |args: &[&str]| {
+        let mut git = Command::new("git");
+        git.args([
+            "-c",
+            "user.name=o",
+            "-c",
+            "user.email=o@o",
+            "-c",
+            "commit.gpgsign=false",
+        ]);
+        assert!(
+            git.args(args)
+                .current_dir(&project)
+                .status()
+                .unwrap()
+                .success()
+        );
+    };
+    git(&["commit", "-q", "--allow-empty", "-m", "first"]);
+    git(&["switch", "-q", "-c", "feature", "trunk"]);
+    let made = known("project", "Opus 5.5", None);
+    assert_eq!(made.branch.as_deref(), Some("trunk/feature"));
+    git(&["switch", "-q", "trunk"]);
+    assert_eq!(
+        known("project", "Opus 5.5", None).branch.as_deref(),
+        Some("trunk")
+    );
     // Data with none of the fields gives empty details, and other data changes nothing.
     folders.run(Some(id), "{}");
     assert_eq!(
