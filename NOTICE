@@ -4,12 +4,12 @@ Speech models. They are not in this repository and not in the Odyn bundle.
 scripts/fetch-model.sh downloads them, and keeps each model's own LICENSE and NOTICE
 file next to it in Odyn's models folder.
 
-Parakeet TDT 0.6B v3
-  By NVIDIA. https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
+Parakeet TDT 0.6B v2
+  By NVIDIA. https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2
   Licence: Creative Commons Attribution 4.0 International (CC-BY-4.0).
   https://creativecommons.org/licenses/by/4.0/
-  Changes: Odyn uses parakeet-tdt-0.6b-v3-Q8_0.gguf from
-  https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf. handy-computer
+  Changes: Odyn uses parakeet-tdt-0.6b-v2-Q8_0.gguf from
+  https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v2-gguf. handy-computer
   converted NVIDIA's weights to GGUF for transcribe.cpp and stored them at 8-bit
   precision. The weights were not trained again. NVIDIA does not endorse Odyn.
   The model comes with no warranty, as the licence says.

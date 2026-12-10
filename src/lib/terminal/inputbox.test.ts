@@ -51,8 +51,12 @@ test("with two boxes on the screen, the lower one is the live one", () => {
 });
 
 test("the cover runs to the bottom over the mode row, but leaves the command menu", () => {
-  expect(coverEnd(START, { to: 7 })).toBe(START.length - 1);
-  const menu = [RULE, "❯ /mo", RULE, "  /model     Set the AI model", "  /mode      Pick a mode"];
-  expect(coverEnd(menu, { to: 2 })).toBe(2);
-  expect(coverEnd([RULE, "❯ ", RULE], { to: 2 })).toBe(2);
+  expect(coverEnd(START, { from: 5, to: 7 })).toBe(START.length - 1);
+  const menu = [RULE, "❯ /mo", RULE, "  ❯ /model     Set the AI model", "    /mode      Pick a mode"];
+  expect(coverEnd(menu, { from: 0, to: 2 })).toBe(2);
+  expect(coverEnd([RULE, "❯ ", RULE], { from: 0, to: 2 })).toBe(2);
+  // After Tab, the menu offers the arguments, which have no "/".
+  const options = [RULE, "❯ /model  [model]", RULE, "    default   Opus 5.5", "    opus"];
+  expect(coverEnd(options, { from: 0, to: 2 })).toBe(2);
+  expect(coverEnd([RULE, "❯ ", RULE, "  ❯ Yes", "    No"], { from: 0, to: 2 })).toBe(4);
 });

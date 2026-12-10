@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 /// The two models of the trial, as files in Odyn's `models` folder.
 const MODELS: [&str; 2] = [
     "moonshine-streaming-medium-Q8_0.gguf",
-    "parakeet-tdt-0.6b-v3-Q8_0.gguf",
+    "parakeet-tdt-0.6b-v2-Q8_0.gguf",
 ];
 /// The folder `models` in Odyn's data folder, as Tauri places it.
 pub fn models() -> Option<PathBuf> {

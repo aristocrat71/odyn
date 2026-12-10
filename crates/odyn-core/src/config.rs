@@ -9,8 +9,8 @@ use std::time::Duration;
 
 /// The file's name, in Odyn's data folder.
 pub const FILE: &str = "config.json";
-/// The speech model when the file names none. Provisional until the owner picks one (O3).
-pub const DEFAULT_MODEL: &str = "parakeet-tdt-0.6b-v3-Q8_0.gguf";
+/// The speech model when the file names none. English only, as the owner speaks English.
+pub const DEFAULT_MODEL: &str = "parakeet-tdt-0.6b-v2-Q8_0.gguf";
 /// A reload takes under half a second, so the model's memory is not held for long.
 pub const DEFAULT_IDLE_MINUTES: f64 = 5.0;
 /// The folder of the model files, in Odyn's data folder.
