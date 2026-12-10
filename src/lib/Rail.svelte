@@ -188,18 +188,21 @@
     display: flex;
     gap: 4px;
   }
+  /* The three buttons share the row's width. */
   .rib {
+    flex: 1;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    height: 30px;
-    min-width: 30px;
-    padding: 0 7px;
+    justify-content: center;
+    gap: 8px;
+    height: 40px;
+    border: 1px solid var(--line);
     color: var(--dim);
+    font-size: 14px;
   }
   .rib svg {
-    width: 16px;
-    height: 16px;
+    width: 20px;
+    height: 20px;
     fill: none;
     stroke: currentColor;
     stroke-width: 1.6;
