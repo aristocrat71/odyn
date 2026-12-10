@@ -3,6 +3,7 @@
 pub mod attention;
 pub mod audio;
 pub mod config;
+pub mod conversations;
 pub mod details;
 pub mod event;
 pub mod hooks;
