@@ -31,8 +31,9 @@ pub fn default_address() -> Option<PathBuf> {
     // A socket in the temporary folder would be removed by the system after some days.
     let folder = match var("XDG_RUNTIME_DIR") {
         Some(runtime) => PathBuf::from(runtime).join("odyn"),
+        // Its own folder: other apps' folders here, such as an older Odyn's, are open to all.
         None if cfg!(target_os = "macos") => {
-            PathBuf::from(var("HOME")?).join("Library/Application Support/odyn")
+            PathBuf::from(var("HOME")?).join("Library/Application Support/odyn/run")
         }
         None => PathBuf::from(var("HOME")?).join(".odyn"),
     };

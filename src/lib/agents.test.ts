@@ -111,20 +111,18 @@ test("a project tab counts the waiting and finished agents of its project only",
   expect(tally(agents, "none")).toEqual({ waiting: 0, finished: 0, working: false });
 });
 
-test("the folder, the model and the context use show under an agent, as in the mock", () => {
+test("the branch, the model and the context use show under an agent, and no folder", () => {
   const detailed = (details: Details | null) => meta({ ...running(null), details });
-  // Before the first status line, an agent is in the folder of its project.
-  const none = { folder: "./", branch: null, model: null, context: null, high: false };
-  expect(detailed(null)).toEqual(none);
+  // Before the first status line there is nothing to show.
+  expect(detailed(null)).toEqual({ branch: null, model: null, context: null, high: false });
   const details = { folder: "crates/odyn-core", branch: "day-0", model: "Opus 5.5", context: 41 };
-  const want = { ...details, context: "41% context", high: false };
+  const want = { branch: "day-0", model: "Opus 5.5", context: "41% context", high: false };
   expect(detailed(details)).toEqual(want);
   // Before the first answer there is no context use: the mock then shows 0.
-  const fresh = detailed({ ...details, folder: "./", model: "Sonnet 5.5", context: null });
-  expect(fresh).toMatchObject({ folder: "./", model: "Sonnet 5.5", context: "0% context" });
+  const fresh = detailed({ ...details, model: "Sonnet 5.5", context: null });
+  expect(fresh).toMatchObject({ model: "Sonnet 5.5", context: "0% context" });
   expect(detailed({ ...details, context: 74 }).high).toBe(false);
   expect(detailed({ ...details, context: 75 })).toMatchObject({ context: "75% context", high: true });
-  const outside = detailed({ folder: "/code/tablo", branch: null, model: null, context: null });
-  expect(outside).toMatchObject({ folder: "/code/tablo", branch: null, model: null });
-  expect(detailed({ folder: null, branch: null, model: null, context: 3 }).folder).toBe("./");
+  // Outside git there is no branch.
+  expect(detailed({ ...details, branch: null }).branch).toBeNull();
 });

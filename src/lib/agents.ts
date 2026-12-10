@@ -64,14 +64,13 @@ export function agentOf(info: SessionInfo): Agent {
 /** The context use from which the mock shows it in the waiting colour. */
 const HIGH = 75;
 
-/** The line of small values under an agent. An agent starts in the folder of its project. */
+/** The line of small values under an agent. The folder is not shown. */
 export function meta(agent: Agent) {
   const details = agent.details;
-  if (!details) return { folder: "./", branch: null, model: null, context: null, high: false };
+  if (!details) return { branch: null, model: null, context: null, high: false };
   const used = details.context ?? 0;
-  const context = `${used}% context`;
   const { branch, model } = details;
-  return { folder: details.folder ?? "./", branch, model, context, high: used >= HIGH };
+  return { branch, model, context: `${used}% context`, high: used >= HIGH };
 }
 
 /** The status glyphs of the mock. A ring is an agent that runs with no turn in progress. */
