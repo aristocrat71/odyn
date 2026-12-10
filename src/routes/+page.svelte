@@ -750,6 +750,7 @@
     margin: -3px 0 2px;
   }
   .note {
+    border-radius: var(--radius-lg);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -765,6 +766,7 @@
     overflow-wrap: anywhere;
   }
   .staged .note {
+    border-radius: 0;
     margin: 0;
     padding: 8px 20px;
     border-width: 0 0 1px;

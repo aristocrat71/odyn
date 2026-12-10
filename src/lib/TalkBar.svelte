@@ -215,6 +215,7 @@
 <style>
   /* One line of text gives the mock's bar: 48px high, with everything centred. */
   #talk {
+    border-radius: var(--radius-lg);
     display: flex;
     flex-wrap: wrap;
     align-items: flex-end;
@@ -238,6 +239,7 @@
     margin: 0;
   }
   .pics img {
+    border-radius: var(--radius);
     display: block;
     height: 64px;
     border: 1px solid var(--line);
@@ -374,6 +376,7 @@
     white-space: nowrap;
   }
   #mic {
+    border-radius: var(--radius);
     flex: none;
     display: inline-flex;
     align-items: center;

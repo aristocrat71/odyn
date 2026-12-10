@@ -190,6 +190,7 @@
   }
   /* The three buttons share the row's width. */
   .rib {
+    border-radius: var(--radius);
     flex: 1;
     display: inline-flex;
     align-items: center;
@@ -223,6 +224,7 @@
     font-weight: 600;
   }
   .rsearch {
+    border-radius: var(--radius);
     width: 100%;
     padding: 6px 8px;
     border: 1px solid var(--line);
@@ -255,6 +257,7 @@
     font-size: 12px;
   }
   .rs {
+    border-radius: var(--radius);
     display: grid;
     grid-template-columns: 12px minmax(0, 1fr);
     align-items: center;
@@ -270,6 +273,7 @@
     padding-right: 28px;
   }
   .rx {
+    border-radius: var(--radius);
     position: absolute;
     top: 4px;
     right: 4px;

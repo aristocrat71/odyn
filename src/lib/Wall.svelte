@@ -83,6 +83,7 @@
     min-height: 0;
   }
   .tile {
+    border-radius: var(--radius-lg);
     display: flex;
     flex-direction: column;
     min-width: 0;
@@ -96,6 +97,7 @@
     display: none;
   }
   .tile.large {
+    border-radius: 0;
     flex: 1;
     height: auto;
     border: 0;

@@ -57,6 +57,7 @@
 
 <style>
   .panel {
+    border-radius: var(--radius-lg);
     position: fixed;
     z-index: 5;
     display: grid;
@@ -71,6 +72,7 @@
     font-weight: 600;
   }
   input {
+    border-radius: var(--radius);
     height: 32px;
     padding: 0 10px;
     background: var(--well);

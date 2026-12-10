@@ -136,6 +136,7 @@
     border-bottom: 1px solid var(--line);
   }
   .ptab {
+    border-radius: var(--radius);
     flex: none;
     display: flex;
     align-items: center;
@@ -169,6 +170,7 @@
     content: ")";
   }
   #tip {
+    border-radius: var(--radius-lg);
     position: fixed;
     z-index: 6;
     display: grid;
@@ -197,6 +199,7 @@
     font: 500 11px var(--mono);
   }
   .ib {
+    border-radius: var(--radius);
     flex: none;
     display: grid;
     place-items: center;
@@ -213,6 +216,7 @@
     padding-left: 16px;
   }
   .wb {
+    border-radius: var(--radius);
     display: flex;
     align-items: center;
     gap: 7px;

@@ -49,6 +49,7 @@
 
 <style>
   .panel {
+    border-radius: var(--radius-lg);
     position: fixed;
     z-index: 5;
     right: 16px;
@@ -73,6 +74,7 @@
     list-style: none;
   }
   button {
+    border-radius: var(--radius);
     display: grid;
     grid-template-columns: 12px auto minmax(0, 1fr) auto;
     align-items: center;

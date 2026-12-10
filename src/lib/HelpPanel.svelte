@@ -61,6 +61,7 @@
 
 <style>
   .panel {
+    border-radius: var(--radius-lg);
     position: fixed;
     z-index: 5;
     right: 16px;
