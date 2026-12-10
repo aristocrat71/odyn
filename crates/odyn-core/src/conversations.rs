@@ -120,3 +120,83 @@ impl Conversations {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn conversation(lines: &[&str]) -> Option<Conversation> {
+        read(
+            lines.join("\n").as_bytes(),
+            "c1",
+            "2026-12-10T09:00:00Z".parse().unwrap(),
+        )
+    }
+
+    #[test]
+    fn the_owners_title_wins_over_claude_codes_and_the_last_one_counts() {
+        let found = conversation(&[
+            r#"{"type":"user","message":{"role":"user","content":"<command-name>/clear</command-name>"}}"#,
+            r#"{"type":"user","isMeta":true,"message":{"content":"meta"}}"#,
+            r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result"}]}}"#,
+            r#"{"type":"user","message":{"role":"user","content":"fix the login bug"}}"#,
+            r#"{"type":"ai-title","aiTitle":"Login bug","sessionId":"c1"}"#,
+            r#"{"type":"user","message":{"role":"user","content":"and the tests"}}"#,
+            r#"{"type":"ai-title","aiTitle":"Login bug and tests","sessionId":"c1"}"#,
+            r#"{"type":"last-prompt","lastPrompt":"and the tests","sessionId":"c1"}"#,
+        ])
+        .unwrap();
+        assert_eq!(found.title, "Login bug and tests");
+        assert_eq!(found.prompt, "fix the login bug");
+        let renamed = conversation(&[
+            r#"{"type":"ai-title","aiTitle":"Login bug"}"#,
+            r#"{"type":"custom-title","customTitle":"auth work"}"#,
+        ]);
+        assert_eq!(renamed.unwrap().title, "auth work");
+    }
+
+    #[test]
+    fn a_file_with_no_prompt_and_no_title_is_nothing_to_resume() {
+        assert_eq!(
+            conversation(&[r#"{"type":"mode","mode":"normal"}"#, "not json"]),
+            None
+        );
+        let only_last = conversation(&[r#"{"type":"last-prompt","lastPrompt":"hello"}"#]);
+        assert_eq!(only_last.unwrap().prompt, "hello");
+    }
+
+    #[test]
+    fn the_folder_name_has_a_dash_for_each_sign() {
+        let folder = folder_of(Path::new("/h/.claude"), Path::new("/Users/me/my.app_2"));
+        assert_eq!(folder, Path::new("/h/.claude/projects/-Users-me-my-app-2"));
+    }
+
+    #[test]
+    fn lists_the_newest_first_and_reads_a_file_again_only_after_a_change() {
+        let config = std::env::temp_dir().join(format!("odyn convo {}", std::process::id()));
+        let project = Path::new("/work/app");
+        let folder = folder_of(&config, project);
+        fs::create_dir_all(&folder).unwrap();
+        let write = |id: &str, title: &str| {
+            let line = format!(r#"{{"type":"ai-title","aiTitle":"{title}"}}"#);
+            fs::write(folder.join(format!("{id}.jsonl")), line).unwrap();
+        };
+        write("old", "First");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        write("new", "Second");
+        fs::write(folder.join("notes.txt"), "x").unwrap();
+        let conversations = Conversations::default();
+        let ids = |list: Vec<Conversation>| list.into_iter().map(|c| c.id).collect::<Vec<_>>();
+        assert_eq!(ids(conversations.list(&config, project)), ["new", "old"]);
+        write("old", "First, longer now");
+        let titles: Vec<_> = conversations
+            .list(&config, project)
+            .into_iter()
+            .map(|c| c.title)
+            .collect();
+        assert!(
+            titles.contains(&"First, longer now".to_owned()),
+            "{titles:?}"
+        );
+        fs::remove_dir_all(&config).unwrap();
+    }
+}
