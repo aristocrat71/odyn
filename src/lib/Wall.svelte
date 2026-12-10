@@ -13,12 +13,15 @@
     onopen: (id: string) => void;
     /** The owner asks to resume a stopped agent, or to start it again. */
     onstart: (agent: Agent) => void;
+    /** The owner closes a stopped agent with its ×. */
+    onclose: (id: string) => void;
     /** The agent's terminal. It stays the same one in a tile and large. */
     terminal: Snippet<[Agent, View]>;
     /** What shows when the project has no agent. */
     empty: Snippet;
   };
-  let { agents, projectId, openId, onopen, onstart, terminal, empty }: Props = $props();
+  let { agents, projectId, openId, onopen, onstart, onclose, terminal, empty }: Props =
+    $props();
 
   let grid: HTMLDivElement;
   let last: string | null = null;
@@ -59,6 +62,12 @@
           </span>
           {#if agent.status !== "running"}
             <button class="btn" onclick={(event) => start(event, agent)}>{startLabel(agent)}</button>
+            <button
+              class="tx"
+              aria-label="Close {name}"
+              title="Close"
+              onclick={(event) => (event.stopPropagation(), onclose(agent.id))}>×</button
+            >
           {/if}
           <AgentMeta {agent} />
         </header>
@@ -111,6 +120,18 @@
   }
   .waiting .tst {
     color: var(--wait);
+  }
+  .tx {
+    width: 24px;
+    height: 24px;
+    border-radius: var(--radius);
+    color: var(--dim);
+    font-size: 17px;
+    line-height: 1;
+  }
+  .tx:hover {
+    background: var(--line);
+    color: var(--ink);
   }
   header {
     display: flex;

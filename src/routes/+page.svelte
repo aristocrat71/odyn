@@ -670,7 +670,14 @@
       </div>
     {/if}
     <!-- Every agent keeps one terminal, in its tile, so a hidden agent keeps its text. -->
-    <Wall {agents} {projectId} openId={open?.id ?? null} onopen={openAgent} onstart={restart}>
+    <Wall
+      {agents}
+      {projectId}
+      openId={open?.id ?? null}
+      onopen={openAgent}
+      onstart={restart}
+      onclose={close}
+    >
       {#snippet terminal(agent, shown)}
         {@const start = startSize(shown === "large")}
         <Terminal
