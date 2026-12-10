@@ -1,12 +1,12 @@
-/* Colour tokens and base rules, copied from docs/odyn-ui-mock.html. */
-:root{--bg:#eeecf3;--surface:#f8f7fb;--well:#ffffff;--ink:#1e1b2b;--dim:#5d5970;--line:#cfccdb;--accent:#3346c8;--wait:#9a5200;--ok:#1b7a52;--live:#c2224a;--bubble:#f1eff7;--sans:"Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#17161d;--surface:#201f29;--well:#111016;--ink:#ebe8f2;--dim:#a39fb5;--line:#383645;--accent:#93a4ff;--wait:#ffb84d;--ok:#6fd6a0;--live:#ff6b8b;--bubble:rgb(255 255 255/.07)}}
-:root[data-theme="dark"]{color-scheme:dark;--bg:#17161d;--surface:#201f29;--well:#111016;--ink:#ebe8f2;--dim:#a39fb5;--line:#383645;--accent:#93a4ff;--wait:#ffb84d;--ok:#6fd6a0;--live:#ff6b8b;--bubble:rgb(255 255 255/.07)}
+/* Colour tokens and base rules: neutral greys, square corners, colour only for state. */
+:root{--bg:#f3f3f2;--surface:#fafaf9;--well:#ffffff;--ink:#151717;--dim:#5f6363;--line:#cfd1d1;--accent:#3346c8;--wait:#9a5200;--ok:#1b7a52;--live:#c2224a;--bubble:#efefee;--sans:"Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0e1010;--surface:#151717;--well:#0e1010;--ink:#e6e7e7;--dim:#9a9e9e;--line:#3a3d3d;--accent:#7f9cf5;--wait:#f2a93b;--ok:#74c94f;--live:#ff6b6b;--bubble:rgb(255 255 255/.06)}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0e1010;--surface:#151717;--well:#0e1010;--ink:#e6e7e7;--dim:#9a9e9e;--line:#3a3d3d;--accent:#7f9cf5;--wait:#f2a93b;--ok:#74c94f;--live:#ff6b6b;--bubble:rgb(255 255 255/.06)}
 
 /* Terminal colours that the mock has no token for. */
-:root{--term-black:#1e1b2b;--term-white:#cfccdb;--term-bright-white:#f8f7fb;--term-magenta:#8a3fb0;--term-cyan:#0f7285}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--term-black:#383645;--term-white:#ebe8f2;--term-bright-white:#ffffff;--term-magenta:#d19cff;--term-cyan:#6fcfe0}}
-:root[data-theme="dark"]{--term-black:#383645;--term-white:#ebe8f2;--term-bright-white:#ffffff;--term-magenta:#d19cff;--term-cyan:#6fcfe0}
+:root{--term-black:#151717;--term-white:#cfd1d1;--term-bright-white:#fafaf9;--term-magenta:#8a3fb0;--term-cyan:#0f7285}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--term-black:#3a3d3d;--term-white:#e6e7e7;--term-bright-white:#ffffff;--term-magenta:#d19cff;--term-cyan:#6fcfe0}}
+:root[data-theme="dark"]{--term-black:#3a3d3d;--term-white:#e6e7e7;--term-bright-white:#ffffff;--term-magenta:#d19cff;--term-cyan:#6fcfe0}
 
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
@@ -14,7 +14,7 @@ body{background:var(--bg);color:var(--ink);font:13px/1.5 var(--sans)}
 button,input{font:inherit;color:inherit}
 button{cursor:pointer;background:none;border:0;padding:0}
 :focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-.btn{display:inline-flex;align-items:center;gap:8px;min-height:30px;padding:0 12px;background:var(--surface);border:1px solid var(--line);border-radius:6px;font-weight:500;white-space:nowrap}
+.btn{display:inline-flex;align-items:center;gap:8px;min-height:30px;padding:0 12px;background:var(--surface);border:1px solid var(--line);font-weight:500;white-space:nowrap}
 .btn:hover{border-color:var(--ink)}
 
 /* The status glyphs and the line of details under an agent, shared by the left bar, the wall and the open agent. */
@@ -27,7 +27,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .meta{display:flex;flex-wrap:wrap;gap:0 10px;color:var(--dim);font-size:11px}
 .meta .p{font-family:var(--mono);overflow-wrap:anywhere}
 .meta .hi{color:var(--wait)}
-.tnm{font-size:17px;font-weight:700;letter-spacing:-.01em;border-radius:4px}
+.tnm{font-size:17px;font-weight:700;letter-spacing:-.01em}
 .tst{display:inline-flex;align-items:center;gap:7px;margin-right:auto;color:var(--dim);font-size:12px}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes pulse{50%{opacity:.35;transform:scale(.75)}}

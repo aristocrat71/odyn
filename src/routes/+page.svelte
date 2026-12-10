@@ -733,11 +733,7 @@
     align-items: center;
     gap: 6px 10px;
     padding: 8px 20px;
-    background: var(--surface);
     border-bottom: 1px solid var(--line);
-  }
-  header.waiting {
-    background: color-mix(in srgb, var(--wait) 14%, var(--surface));
   }
   .waiting .tst {
     color: var(--wait);
@@ -755,7 +751,6 @@
     padding: 10px 14px;
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 6px;
   }
   .note p {
     flex: 1 1 40ch;
@@ -766,7 +761,6 @@
     margin: 0;
     padding: 8px 20px;
     border-width: 0 0 1px;
-    border-radius: 0;
   }
   .empty {
     display: grid;
@@ -785,7 +779,7 @@
   #dock {
     grid-column: 2;
     padding: 10px 16px;
-    background: var(--surface);
+    background: var(--bg);
     border-top: 1px solid var(--line);
   }
   #dock[hidden] {

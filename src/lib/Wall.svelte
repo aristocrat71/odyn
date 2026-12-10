@@ -75,7 +75,7 @@
   .grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-    gap: 12px;
+    gap: 10px;
   }
   .grid.staged {
     display: flex;
@@ -90,7 +90,6 @@
     overflow: hidden;
     background: var(--well);
     border: 1px solid var(--line);
-    border-radius: 6px;
     cursor: pointer;
   }
   .tile[hidden] {
@@ -100,7 +99,6 @@
     flex: 1;
     height: auto;
     border: 0;
-    border-radius: 0;
     cursor: auto;
   }
   .tile:hover {
@@ -108,9 +106,6 @@
   }
   .tile.waiting {
     border-color: var(--wait);
-  }
-  .waiting > header {
-    background: color-mix(in srgb, var(--wait) 14%, var(--surface));
   }
   .waiting .tst {
     color: var(--wait);
@@ -120,8 +115,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 6px 10px;
-    padding: 5px 6px 5px 12px;
-    background: var(--surface);
+    padding: 8px 10px 6px 12px;
     border-bottom: 1px solid var(--line);
   }
   header :global(.meta) {

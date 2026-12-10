@@ -59,7 +59,6 @@
     padding: 14px 8px 12px;
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 8px;
     box-shadow: 0 14px 36px rgb(0 0 0 / 0.3);
   }
   h2 {
@@ -80,7 +79,6 @@
     gap: 0 9px;
     width: 100%;
     padding: 6px 8px;
-    border-radius: 6px;
     text-align: left;
   }
   button:hover,

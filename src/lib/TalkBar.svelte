@@ -223,7 +223,6 @@
     padding: 0 6px 0 16px;
     background: var(--well);
     border: 1px solid var(--line);
-    border-radius: 24px;
   }
   /* Pasted pictures sit above the text, each with its tag under it. */
   .pics {
@@ -242,7 +241,6 @@
     display: block;
     height: 64px;
     border: 1px solid var(--line);
-    border-radius: 8px;
   }
   .pics figcaption {
     margin-top: 4px;
@@ -383,7 +381,6 @@
     height: 36px;
     margin-bottom: 5px;
     padding: 0 14px;
-    border-radius: 18px;
     background: var(--ink);
     color: var(--bg);
     font-weight: 600;

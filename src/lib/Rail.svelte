@@ -141,7 +141,7 @@
     min-height: 0;
     overflow: auto;
     padding: 14px 10px 12px;
-    background: var(--surface);
+    background: var(--bg);
     border-right: 1px solid var(--line);
   }
   .brand {
@@ -155,17 +155,18 @@
     justify-content: space-between;
     width: 100%;
     padding: 7px 8px;
-    border-radius: 6px;
     text-align: left;
   }
   .rall:hover,
-  .rall[aria-current="true"],
   .rnew:hover,
   .rs:hover {
-    background: var(--bg);
+    background: var(--surface);
   }
   .rall[aria-current="true"] {
     font-weight: 600;
+  }
+  .rall[aria-current="true"] span:first-child::before {
+    content: "> ";
   }
   .rnew {
     display: flex;
@@ -173,7 +174,6 @@
     gap: 8px;
     width: 100%;
     padding: 7px 8px;
-    border-radius: 6px;
     font-weight: 500;
     text-align: left;
   }
@@ -181,7 +181,6 @@
     width: 100%;
     padding: 6px 8px;
     border: 1px solid var(--line);
-    border-radius: 6px;
     outline: 0;
     background: var(--bg);
     color: inherit;
@@ -217,7 +216,6 @@
     gap: 0 9px;
     width: 100%;
     padding: 6px 8px;
-    border-radius: 6px;
     text-align: left;
   }
   .rrow {
@@ -232,7 +230,6 @@
     right: 4px;
     width: 20px;
     height: 20px;
-    border-radius: 4px;
     color: var(--dim);
     font-size: 15px;
     line-height: 1;
@@ -242,7 +239,7 @@
     color: var(--ink);
   }
   .rs.on {
-    background: var(--bg);
+    background: var(--surface);
     box-shadow: inset 0 0 0 1px var(--line);
   }
   .rs b {
