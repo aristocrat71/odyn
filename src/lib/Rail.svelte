@@ -324,6 +324,12 @@
   .rs.on :global(.meta .hi) {
     color: inherit;
   }
+  .rrow:has(.rs.on) .rx {
+    color: var(--bg);
+  }
+  .rrow:has(.rs.on) .rx:hover {
+    background: color-mix(in srgb, var(--bg) 18%, transparent);
+  }
   @media (max-width: 760px) {
     #rail {
       grid-row: auto;

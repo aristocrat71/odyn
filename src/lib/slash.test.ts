@@ -1,6 +1,6 @@
 // @ts-expect-error bun has the test runner built in, and its types are not installed
 import { expect, test } from "bun:test";
-import { completed, isSlash, retype } from "./slash";
+import { completed, completedMention, isMention, isSlash, retype, upMention } from "./slash";
 
 test("only one line that starts with / goes into Claude Code's box", () => {
   expect(isSlash("/")).toBe(true);
@@ -27,4 +27,42 @@ test("a completed command is read from the box and typed again with one space", 
   expect(completed("❯")).toBeNull();
   expect(completed("")).toBeNull();
   expect(completed("❯ hello")).toBeNull();
+});
+
+test("only a last word that starts with @ is a mention", () => {
+  expect(isMention("@")).toBe(true);
+  expect(isMention("look at @REA")).toBe(true);
+  expect(isMention("look at @README.md and")).toBe(false);
+  expect(isMention("mail me@example.com")).toBe(false);
+  expect(isMention("a\n@b")).toBe(false);
+});
+
+test("a completed mention takes the place of the typed one", () => {
+  const done = completedMention("look at @REA", "❯ look at @README.md");
+  expect(done).toEqual({ text: "look at @README.md ", keys: "\x7f".repeat(19) + "look at @README.md " });
+  expect(completedMention("@sr", "❯ @src/lib/")).toEqual({ text: "@src/lib/", keys: "\x7f".repeat(10) + "@src/lib/" });
+  expect(completedMention("@x", "❯ @x")?.text).toBe("@x ");
+  expect(completedMention("no mention", "❯ no mention")).toBeNull();
+});
+
+test("left goes up one folder of the mention", () => {
+  expect(upMention("see @src/lib/")).toBe("see @src/");
+  expect(upMention("@src/li")).toBe("@src/");
+  expect(upMention("@src/")).toBe("@");
+  expect(upMention("@REA")).toBe("@");
+  expect(upMention("no mention")).toBeNull();
+});
+
+test("a path with a space is a quoted mention, open in a folder", () => {
+  expect(isMention('@"spec docs/')).toBe(true);
+  expect(isMention('see @"spec docs/Tre')).toBe(true);
+  const folder = completedMention("@spec", '❯ @"spec docs/"');
+  expect(folder).toEqual({ text: '@"spec docs/', keys: "\x7f".repeat(14) + '@"spec docs/' });
+  const file = completedMention('@"spec docs/Tre', '❯ @"spec docs/Trellis Plan.html"');
+  expect(file?.text).toBe('@"spec docs/Trellis Plan.html" ');
+  const resource = completedMention("@x", '❯ @"claude.ai Figma:file://figma/docs/');
+  expect(resource?.text).toBe('@"claude.ai Figma:file://figma/docs/');
+  expect(upMention('@"spec docs/sub/')).toBe('@"spec docs/');
+  expect(upMention('@"spec docs/Tre')).toBe('@"spec docs/');
+  expect(upMention('@"spec docs/')).toBe("@");
 });
