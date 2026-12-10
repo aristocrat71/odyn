@@ -1,4 +1,5 @@
 mod attention;
+mod conversations;
 mod folder;
 mod hooks;
 mod hotkey;
@@ -40,6 +41,7 @@ pub fn run() {
             app.manage(store::open(app)?);
             app.manage(hooks::install(app));
             app.manage(mic::Mic::default());
+            app.manage(odyn_core::conversations::Conversations::default());
             app.manage(speech::voice());
             speech::rest_when_idle(app.handle());
             app.manage(hotkey::take(app.handle()));
@@ -50,6 +52,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            conversations::conversations_list,
             folder::pick_folder,
             hotkey::hotkey_info,
             hotkey::window_front,

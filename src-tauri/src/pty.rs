@@ -69,12 +69,15 @@ fn with<T>(
 }
 
 /// Starts Claude Code as a new session of `project`, in the project's folder. Output
-/// arrives on `on_output` as raw bytes. An error is a sentence for the owner.
+/// arrives on `on_output` as raw bytes. With `conversation`, that saved one goes on.
+/// An error is a sentence for the owner.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub fn pty_start(
     registry: State<Registry>,
     launcher: State<Launcher>,
     project: ProjectId,
+    conversation: Option<String>,
     cols: u16,
     rows: u16,
     on_output: Channel<InvokeResponseBody>,
@@ -83,9 +86,11 @@ pub fn pty_start(
     let project = registry
         .project(project)
         .ok_or(Refused::NoSuchProject.to_string())?;
-    let command = launcher
-        .claude(&project.folder)
-        .map_err(|error| error.to_string())?;
+    let command = match &conversation {
+        Some(id) => launcher.resume(&project.folder, id),
+        None => launcher.claude(&project.folder),
+    };
+    let command = command.map_err(|error| error.to_string())?;
     let (output, exit) = (send_output(on_output), send_exit(on_exit));
     registry
         .create(project.id, command, Size { rows, cols }, output, exit)
