@@ -27,10 +27,21 @@ export function completed(box: string): { text: string; keys: string } | null {
 }
 
 /** After Tab, the mention that Claude Code completed in its box takes the place of the one
- * in `text`. `keys` types the whole text again over the box. */
+ * in `text`. `keys` types the whole text again over the box. A folder stays open, without the
+ * space, so that Claude Code lists what is in it. */
 export function completedMention(text: string, box: string): { text: string; keys: string } | null {
   const mention = box.match(/@("[^"]*"|\S+)/g)?.at(-1);
   if (!mention || !isMention(text)) return null;
   const done = text.replace(/@\S*$/, mention);
-  return { text: `${done} `, keys: BACKSPACE.repeat([...done].length + 1) + `${done} ` };
+  const next = mention.endsWith("/") ? done : `${done} `;
+  return { text: next, keys: BACKSPACE.repeat([...done].length + 1) + next };
+}
+
+/** The mention one folder up: "@src/lib/" and "@src/li" become "@src/", "@src/" becomes "@". */
+export function upMention(text: string): string | null {
+  const mention = /@\S*$/.exec(text);
+  if (!mention || !isMention(text)) return null;
+  const path = mention[0].slice(1).replace(/\/$/, "");
+  const cut = path.lastIndexOf("/");
+  return text.slice(0, mention.index) + "@" + (cut < 0 ? "" : path.slice(0, cut + 1));
 }

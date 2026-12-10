@@ -6,7 +6,7 @@
   import * as pictureFiles from "$lib/pictures";
   import { kept, nextNumber, pieces, tag, thumbnail, type Piece, type Picture } from "$lib/pictures";
   import type { OdynAction, Platform } from "$lib/terminal/keys";
-  import { completed, completedMention, isMention, isSlash, retype } from "$lib/slash";
+  import { completed, completedMention, isMention, isSlash, retype, upMention } from "$lib/slash";
 
   type Props = {
     platform: Platform;
@@ -105,11 +105,13 @@
     if (event.key === "ArrowUp") onkey(arrow + "A");
     else if (event.key === "ArrowDown") onkey(arrow + "B");
     else if (event.key === "Tab" && (!isSlash(text) || !text.includes(" "))) void complete();
-    else if (event.key === "Enter" && !isSlash(mirrored)) {
-      // Claude Code would send the box at once. Odyn sends it, so that it goes where it should.
-      ontype(mirroredIn!, retype(mirrored, ""));
-      mirrored = "";
-      return false;
+    else if (!isSlash(mirrored) && ["Enter", "ArrowRight", "ArrowLeft"].includes(event.key)) {
+      // In the file menu Enter and → take the pick, and ← goes up a folder. Claude Code's own
+      // Enter would send the box at once.
+      const atEnd = input.selectionStart === text.length && input.selectionEnd === text.length;
+      if (event.key !== "Enter" && !atEnd) return false;
+      if (event.key === "ArrowLeft") text = upMention(text) ?? text;
+      else void complete();
     } else if (event.key === "Enter") {
       // Claude Code runs the command in its box, or the one picked in its menu.
       onkey("\r");
