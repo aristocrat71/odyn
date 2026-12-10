@@ -116,7 +116,7 @@
       {@render entry(agent)}
     {:else}
       {#if !searching}
-        <p class="rnone">{agents.length ? "No agent runs." : "No agents yet."}</p>
+        <p class="rnone">{agents.length ? "No active agents." : "No agents yet."}</p>
       {/if}
     {/each}
   </div>
@@ -307,7 +307,7 @@
     margin-top: 2px;
   }
   .rnone {
-    margin: 0;
+    margin: 0 0 12px;
     padding: 0 8px;
     color: var(--dim);
   }
