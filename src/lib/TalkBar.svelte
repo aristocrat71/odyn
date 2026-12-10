@@ -237,7 +237,7 @@
       <rect x="6" y="1.5" width="4" height="8" rx="2" />
       <path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5" />
     </svg>
-    <span>Hold {talkKeyName(platform)}</span>
+    <span>Hold {platform === "mac" ? "[⌥]" : talkKeyName(platform)}</span>
   </button>
   {#if next.to}
     <!-- The "To" label of the mock's style sheet, also for what Odyn does itself. A press
