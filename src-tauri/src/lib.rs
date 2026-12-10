@@ -4,6 +4,8 @@ mod folder;
 mod hooks;
 mod hotkey;
 mod image;
+#[cfg(target_os = "macos")]
+mod menu;
 mod mic;
 mod notify;
 mod project;
@@ -32,7 +34,10 @@ fn fit_to_screen(window: &WebviewWindow) -> tauri::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(menu::bar);
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
