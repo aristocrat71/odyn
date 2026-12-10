@@ -142,6 +142,8 @@
 
   function odyn(action: OdynAction) {
     if (action === "new-agent") return void newAgent();
+    if (action === "open-new-agent") return void newAgent(true);
+    if (action === "add-project") return void addProject();
     if (action === "close-agent") return open && close(open.id);
     if (action === "next-waiting") return openNextWaiting();
     if ("cycle" in action) return cycleAgents(action.cycle);
@@ -219,11 +221,12 @@
   }
 
   // With no project yet, "Start a new agent" asks for the project's folder first.
-  async function newAgent() {
-    if (projectId || (await addProject())) await create(projectId!);
+  // `large`: the new agent opens full screen, as with ⌘T.
+  async function newAgent(large = false) {
+    if (projectId || (await addProject())) await create(projectId!, large);
   }
 
-  async function create(inProject: string) {
+  async function create(inProject: string, large = false) {
     problem = null;
     const queue: Uint8Array[] = [];
     let id = "";
@@ -231,13 +234,13 @@
     const onOutput = (bytes: Uint8Array) => (id ? write(id, bytes) : queue.push(bytes));
     const onExit = (ended: pty.Ended) => (id ? exited(id, ended, true) : (early = ended));
     try {
-      const large = openId !== null && inProject === projectId;
+      large ||= openId !== null && inProject === projectId;
       const session = await pty.startClaude(inProject, startSize(large), onOutput, onExit);
       id = session.info.id;
       live.set(id, { session, ready: false, queue });
       agents.push(agentOf(session.info));
       // As in the mock: a new agent shows large only when another one is open large.
-      if (openId && inProject === projectId) openAgent(id);
+      if (large && inProject === projectId) openAgent(id);
       if (early) exited(id, early, true);
     } catch (error) {
       fail(String(error), inProject);
@@ -517,7 +520,7 @@
     onreopen={reopen}
     {openId}
     onwall={() => (openId = null)}
-    oncreate={newAgent}
+    oncreate={() => newAgent()}
     onopen={openAgent}
     onedit={(id, entry) => edit("agent", id, entry)}
   />
@@ -602,7 +605,7 @@
           <div class="empty" role="status">
             {#if project}
               <p>No agents are running in {project.name}.</p>
-              <button class="btn" onclick={newAgent}>New agent</button>
+              <button class="btn" onclick={() => newAgent()}>New agent</button>
             {:else}
               <p>No projects yet. Add a project folder to start Claude Code in it.</p>
               <button class="btn" onclick={addProject}>Add project</button>
@@ -619,6 +622,7 @@
       agents={here}
       around={{ projects, open: open ?? null }}
       ondo={act}
+      appCursor={() => (open && panes[open.id]?.appCursor()) ?? false}
       onsend={sendCommand}
       onkey={sendKeys}
       onodyn={odyn}

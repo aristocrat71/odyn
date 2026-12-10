@@ -15,13 +15,15 @@ export type OdynAction =
   | { project: number }
   | { cycle: 1 | -1 }
   | "new-agent"
+  | "open-new-agent"
+  | "add-project"
   | "close-agent"
   | "next-waiting";
 
 /** Where a key is pressed: with an agent open, in the talk bar, or on the wall. */
 export type Place =
   | { at: "pane"; appCursor: boolean }
-  | { at: "talk"; hasSelection: boolean }
+  | { at: "talk"; hasSelection: boolean; empty?: boolean; appCursor?: boolean }
   | { at: "wall" };
 export type Route = { odyn: OdynAction } | PaneAction | TalkAction;
 
@@ -69,29 +71,33 @@ export function paneKey(e: Key, platform: Platform, appCursor: boolean): PaneAct
   // Hold Space is talk. The page starts on the press and stops on the release.
   if (e.key === " ") return "talk";
   if (e.shiftKey) return null;
-  const arrow = appCursor ? ESC + "O" : ESC + "[";
-  switch (e.key) {
-    case "Enter":
-      return { send: "\r" };
-    case "Escape":
-      return { send: ESC };
-    case "ArrowUp":
-      return { send: arrow + "A" };
-    case "ArrowDown":
-      return { send: arrow + "B" };
-  }
-  return /^[1-9]$/.test(e.key) ? { send: e.key } : null;
+  if (e.key === "Escape") return { send: ESC };
+  return menuKey(e, appCursor) ?? (/^[1-9]$/.test(e.key) ? { send: e.key } : null);
 }
 
-/** A key pressed in the talk bar. `null` leaves the key to the text field. */
+/** Enter and the arrows, which choose in a menu of the program, such as that of /resume. */
+function menuKey(e: Key, appCursor: boolean): { send: string } | null {
+  const arrow = appCursor ? ESC + "O" : ESC + "[";
+  if (e.key === "Enter") return { send: "\r" };
+  if (e.key === "ArrowUp") return { send: arrow + "A" };
+  return e.key === "ArrowDown" ? { send: arrow + "B" } : null;
+}
+
+/** A key pressed in the talk bar. `null` leaves the key to the text field. `empty`: the
+ * bar has no text, so Enter and the arrows go to the program, with its `appCursor` mode. */
 export function talkKey(
   e: Key & { isComposing?: boolean },
   platform: Platform,
   hasSelection: boolean,
+  empty: { appCursor: boolean } | null = null,
 ): TalkAction {
   // While an input method composes a character, Enter and Esc belong to it.
   if (e.isComposing) return null;
   const plain = !e.ctrlKey && !e.altKey && !e.metaKey;
+  if (empty && plain && !e.shiftKey) {
+    const menu = menuKey(e, empty.appCursor);
+    if (menu) return menu;
+  }
   if (e.key === "Enter" && plain && !e.shiftKey) return "submit";
   if (e.key === "Escape" && plain && !e.shiftKey) return "clear";
   // On Linux the image paste key is also the text paste key, so the paste event decides.
@@ -111,7 +117,8 @@ function isLetter(e: CodedKey, wanted: string) {
   return /^[a-z]$/i.test(e.key) ? letter(e) === wanted : e.code === `Key${wanted.toUpperCase()}`;
 }
 
-/** Odyn's own shortcuts. The project keys and "next waiting" use ⌘ on macOS and Ctrl elsewhere. */
+/** Odyn's own shortcuts. The project keys, "next waiting", ⌘T and ⌘O use ⌘ on macOS and
+ * Ctrl elsewhere. */
 export function odynKey(e: CodedKey, platform: Platform, at: Place["at"]): OdynAction | null {
   const { ctrlKey: ctrl, altKey: alt, metaKey: meta, shiftKey: shift } = e;
   const tab = e.key === "Tab" || e.code === "Tab";
@@ -121,6 +128,8 @@ export function odynKey(e: CodedKey, platform: Platform, at: Place["at"]): OdynA
   const main = platform === "mac" ? meta && !ctrl : ctrl && !meta;
   if (digit && main && !alt && !shift) return { project: Number(digit[1]) - 1 };
   if (main && !alt && !shift && isLetter(e, "j")) return "next-waiting";
+  if (main && !alt && !shift && isLetter(e, "t")) return "open-new-agent";
+  if (main && !alt && !shift && isLetter(e, "o")) return "add-project";
   // In the talk bar Alt types signs. AltGr reports Ctrl with Alt, so it is not a shortcut.
   if (at === "talk" || !alt || ctrl || meta || shift) return null;
   if (isLetter(e, "t")) return "new-agent";
@@ -137,5 +146,7 @@ export function routeKey(
   const odyn = e.isComposing ? null : odynKey(e, platform, place.at);
   if (odyn !== null) return { odyn };
   if (place.at === "pane") return paneKey(e, platform, place.appCursor);
-  return place.at === "talk" ? talkKey(e, platform, place.hasSelection) : null;
+  if (place.at !== "talk") return null;
+  const empty = place.empty ? { appCursor: place.appCursor ?? false } : null;
+  return talkKey(e, platform, place.hasSelection, empty);
 }

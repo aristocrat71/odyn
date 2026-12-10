@@ -19,6 +19,8 @@
     onkey: (bytes: string) => void;
     /** A shortcut of Odyn that also works from here, such as ⌃Tab. */
     onodyn: (action: OdynAction) => void;
+    /** The open program's cursor key mode, for the arrows that go to it from an empty bar. */
+    appCursor: () => boolean;
     /** True while the microphone records. */
     live: boolean;
     /** True while a recording becomes text, when that takes time to notice. */
@@ -26,8 +28,19 @@
     /** The talk button is pressed, or let go. */
     ontalk: (on: boolean) => void;
   };
-  let { platform, agents, around, ondo, onsend, onkey, onodyn, live, busy, ontalk }: Props =
-    $props();
+  let {
+    platform,
+    agents,
+    around,
+    ondo,
+    onsend,
+    onkey,
+    onodyn,
+    appCursor,
+    live,
+    busy,
+    ontalk,
+  }: Props = $props();
 
   let text = $state("");
   /** The last transcript, to know whether the owner has changed it. */
@@ -65,7 +78,8 @@
 
   function onkeydown(event: KeyboardEvent) {
     const hasSelection = input.selectionStart !== input.selectionEnd;
-    const action = routeKey(event, platform, { at: "talk", hasSelection });
+    const place = { at: "talk" as const, hasSelection, empty: !text, appCursor: appCursor() };
+    const action = routeKey(event, platform, place);
     if (action === null) return;
     event.preventDefault();
     if (typeof action === "object" && "odyn" in action) {

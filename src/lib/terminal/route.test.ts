@@ -47,6 +47,8 @@ const ROWS: Row[] = [
   ["⌃Tab", () => key("Tab", "Tab", ctrl), "odyn", "odyn", "odyn"],
   ["⌃⇧Tab", () => key("Tab", "Tab", { ...ctrl, ...shift }), "odyn", "odyn", "odyn"],
   ["⌘J", (p) => key("j", "KeyJ", main(p)), "odyn", "odyn", "odyn"],
+  ["⌘T", (p) => key("t", "KeyT", main(p)), "odyn", "odyn", "odyn"],
+  ["⌘O", (p) => key("o", "KeyO", main(p)), "odyn", "odyn", "odyn"],
   ["⌥T", (p) => option("t", "†", p), "odyn", "nowhere", "odyn"],
   ["⌥W", (p) => option("w", "∑", p), "odyn", "nowhere", "nowhere"],
   ["Enter", () => key("Enter", "Enter"), "session", "bar", "nowhere"],
@@ -87,6 +89,22 @@ test("the image paste key goes to the session: Ctrl+V, or Alt+V on Windows", () 
   expect(routeKey(paste("linux"), "linux", talk)).toBeNull();
 });
 
+test("an empty talk bar gives Enter and the arrows to the menu of the program", () => {
+  const empty: Place = { at: "talk", hasSelection: false, empty: true, appCursor: false };
+  for (const platform of PLATFORMS) {
+    expect(routeKey(key("ArrowUp", "ArrowUp"), platform, empty)).toEqual({ send: "\x1b[A" });
+    expect(routeKey(key("ArrowDown", "ArrowDown"), platform, empty)).toEqual({ send: "\x1b[B" });
+    expect(routeKey(key("Enter", "Enter"), platform, empty)).toEqual({ send: "\r" });
+    const cursor = { ...empty, appCursor: true };
+    expect(routeKey(key("ArrowUp", "ArrowUp"), platform, cursor)).toEqual({ send: "\x1bOA" });
+    // Esc still leaves the bar, and Shift+Enter or a digit stay with it.
+    expect(routeKey(key("Escape", "Escape"), platform, empty)).toBe("clear");
+    expect(routeKey(key("Enter", "Enter", shift), platform, empty)).toBeNull();
+    expect(routeKey(key("1", "Digit1"), platform, empty)).toBeNull();
+    expect(routeKey(key("ArrowUp", "ArrowUp", alt), platform, empty)).toBeNull();
+  }
+});
+
 test("Odyn's keys give their actions", () => {
   expect(odynKey(key("3", "Digit3", { metaKey: true }), "mac", "pane")).toEqual({ project: 2 });
   expect(odynKey(key("9", "Digit9", ctrl), "linux", "wall")).toEqual({ project: 8 });
@@ -99,6 +117,12 @@ test("Odyn's keys give their actions", () => {
   expect(odynKey(key("w", "KeyW", alt), "windows", "pane")).toBe("close-agent");
   expect(odynKey(key("j", "KeyJ", { metaKey: true }), "mac", "talk")).toBe("next-waiting");
   expect(odynKey(key("j", "KeyJ", ctrl), "linux", "wall")).toBe("next-waiting");
+  expect(odynKey(key("t", "KeyT", { metaKey: true }), "mac", "pane")).toBe("open-new-agent");
+  expect(odynKey(key("t", "KeyT", ctrl), "windows", "talk")).toBe("open-new-agent");
+  expect(odynKey(key("o", "KeyO", { metaKey: true }), "mac", "wall")).toBe("add-project");
+  expect(odynKey(key("o", "KeyO", ctrl), "linux", "pane")).toBe("add-project");
+  expect(odynKey(key("t", "KeyT", ctrl), "mac", "pane")).toBeNull();
+  expect(odynKey(key("O", "KeyO", { metaKey: true, ...shift }), "mac", "pane")).toBeNull();
 });
 
 test("the project keys are ⌘ on macOS only, and Ctrl elsewhere only", () => {
