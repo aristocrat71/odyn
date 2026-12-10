@@ -287,10 +287,6 @@
     background: var(--line);
     color: var(--ink);
   }
-  .rs.on {
-    background: var(--surface);
-    box-shadow: inset 0 0 0 1px var(--line);
-  }
   .rs b {
     font-size: 14px;
     font-weight: 600;
@@ -314,6 +310,19 @@
     margin: 0;
     padding: 0 8px;
     color: var(--dim);
+  }
+  /* The open agent has the open project tab's mauve block with dark text. */
+  .rs.on {
+    background: var(--tab);
+    color: var(--bg);
+  }
+  .rs.on small,
+  .rs.on :global(.meta) {
+    color: inherit;
+    opacity: 0.8;
+  }
+  .rs.on :global(.meta .hi) {
+    color: inherit;
   }
   @media (max-width: 760px) {
     #rail {
