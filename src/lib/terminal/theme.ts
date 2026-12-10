@@ -19,7 +19,7 @@ export function readTheme(): ITheme {
   };
   return {
     ...colours,
-    brightBlack: token("--dim"),
+    brightBlack: token("--term-bright-black"),
     brightRed: colours.red,
     brightGreen: colours.green,
     brightYellow: colours.yellow,

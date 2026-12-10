@@ -387,7 +387,7 @@
   }
   .live #mic {
     background: var(--live);
-    color: #fff;
+    color: var(--bg);
   }
   #mic svg {
     width: 15px;

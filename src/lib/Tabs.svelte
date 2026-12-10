@@ -149,9 +149,9 @@
   .ptab:hover {
     color: var(--ink);
   }
-  /* The open tab is a light block with dark text. */
+  /* The open tab is a mauve block with dark text, as kitty's active tab. */
   .ptab[aria-selected="true"] {
-    background: var(--ink);
+    background: var(--tab);
     color: var(--bg);
   }
   .ptab[aria-selected="true"] :is(.num, kbd) {

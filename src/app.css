@@ -1,12 +1,13 @@
-/* Colour tokens and base rules: neutral greys, square corners, colour only for state. */
-:root{--bg:#f3f3f2;--surface:#fafaf9;--well:#ffffff;--ink:#151717;--dim:#5f6363;--line:#cfd1d1;--accent:#3346c8;--wait:#9a5200;--ok:#1b7a52;--live:#c2224a;--bubble:#efefee;--sans:"Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0e1010;--surface:#151717;--well:#0e1010;--ink:#e6e7e7;--dim:#9a9e9e;--line:#3a3d3d;--accent:#7f9cf5;--wait:#f2a93b;--ok:#74c94f;--live:#ff6b6b;--bubble:rgb(255 255 255/.06)}}
-:root[data-theme="dark"]{color-scheme:dark;--bg:#0e1010;--surface:#151717;--well:#0e1010;--ink:#e6e7e7;--dim:#9a9e9e;--line:#3a3d3d;--accent:#7f9cf5;--wait:#f2a93b;--ok:#74c94f;--live:#ff6b6b;--bubble:rgb(255 255 255/.06)}
+/* Colour tokens and base rules: Catppuccin Latte and Mocha, as in the owner's kitty, with
+   square corners. --tab is the open tab, as kitty's active tab. */
+:root{--bg:#dce0e8;--surface:#e6e9ef;--well:#eff1f5;--ink:#4c4f69;--dim:#6c6f85;--line:#bcc0cc;--accent:#1e66f5;--wait:#fe640b;--ok:#40a02b;--live:#d20f39;--tab:#8839ef;--bubble:#e6e9ef;--sans:"Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#11111b;--surface:#181825;--well:#1e1e2e;--ink:#cdd6f4;--dim:#a6adc8;--line:#45475a;--accent:#89b4fa;--wait:#fab387;--ok:#a6e3a1;--live:#f38ba8;--tab:#cba6f7;--bubble:#313244}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#11111b;--surface:#181825;--well:#1e1e2e;--ink:#cdd6f4;--dim:#a6adc8;--line:#45475a;--accent:#89b4fa;--wait:#fab387;--ok:#a6e3a1;--live:#f38ba8;--tab:#cba6f7;--bubble:#313244}
 
-/* Terminal colours that the mock has no token for. */
-:root{--term-black:#151717;--term-white:#cfd1d1;--term-bright-white:#fafaf9;--term-magenta:#8a3fb0;--term-cyan:#0f7285}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--term-black:#3a3d3d;--term-white:#e6e7e7;--term-bright-white:#ffffff;--term-magenta:#d19cff;--term-cyan:#6fcfe0}}
-:root[data-theme="dark"]{--term-black:#3a3d3d;--term-white:#e6e7e7;--term-bright-white:#ffffff;--term-magenta:#d19cff;--term-cyan:#6fcfe0}
+/* Terminal colours with no token above: kitty's Catppuccin ANSI colours. */
+:root{--term-black:#5c5f77;--term-bright-black:#6c6f85;--term-white:#acb0be;--term-bright-white:#bcc0cc;--term-magenta:#ea76cb;--term-cyan:#179299}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--term-black:#45475a;--term-bright-black:#585b70;--term-white:#a6adc8;--term-bright-white:#bac2de;--term-magenta:#f5c2e7;--term-cyan:#94e2d5}}
+:root[data-theme="dark"]{--term-black:#45475a;--term-bright-black:#585b70;--term-white:#a6adc8;--term-bright-white:#bac2de;--term-magenta:#f5c2e7;--term-cyan:#94e2d5}
 
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
