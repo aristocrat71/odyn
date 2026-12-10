@@ -165,7 +165,8 @@
     // xterm sets this height itself, so reading it costs no layout.
     const rowHeight = (parseFloat(screen.style.height) || screen.clientHeight) / t.rows;
     cover.style.top = `${box.from * rowHeight}px`;
-    cover.style.height = `${(box.to - box.from + 1) * rowHeight}px`;
+    // Claude Code's mode row and hints sit under the box, so the cover runs to the bottom.
+    cover.style.height = `${(t.rows - box.from) * rowHeight}px`;
   }
 
   // A tile and the open pane differ in size, so every change of place measures again.

@@ -16,6 +16,8 @@ export type Report = {
 export type Details = {
   /** The folder inside the project, or a full path outside it. */
   folder: string | null;
+  /** The git branch of that folder, or its short commit. Null outside git. */
+  branch: string | null;
   model: string | null;
   /** How full the context is, in percent. Null before the first answer. */
   context: number | null;
@@ -65,10 +67,11 @@ const HIGH = 75;
 /** The line of small values under an agent. An agent starts in the folder of its project. */
 export function meta(agent: Agent) {
   const details = agent.details;
-  if (!details) return { folder: "./", model: null, context: null, high: false };
+  if (!details) return { folder: "./", branch: null, model: null, context: null, high: false };
   const used = details.context ?? 0;
   const context = `${used}% context`;
-  return { folder: details.folder ?? "./", model: details.model, context, high: used >= HIGH };
+  const { branch, model } = details;
+  return { folder: details.folder ?? "./", branch, model, context, high: used >= HIGH };
 }
 
 /** The status glyphs of the mock. A ring is an agent that runs with no turn in progress. */
@@ -119,7 +122,8 @@ export function oneLine(agent: Agent, clock = localTime): string {
     return `${agent.ended ? "Ended" : "Stopped"}. Open it to ${next}.`;
   }
   const report = agent.report;
-  if (!report) return "Running";
+  // The pulsing glyph already says that it runs.
+  if (!report) return "";
   if (report.status === "working") return report.tool ? `Using ${report.tool}` : "Working";
   if (report.status === "waiting") return waitingLine(report);
   if (report.status === "done") return `Finished at ${clock(report.since)}`;

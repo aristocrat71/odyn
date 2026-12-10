@@ -29,7 +29,7 @@ test("a running session becomes a running agent", () => {
     details: null,
   });
   expect(statusLabel(agent)).toBe("running");
-  expect(oneLine(agent)).toBe("Running");
+  expect(oneLine(agent)).toBe("");
   expect(glyph(agent)).toBe("idle");
 });
 
@@ -114,16 +114,17 @@ test("a project tab counts the waiting and finished agents of its project only",
 test("the folder, the model and the context use show under an agent, as in the mock", () => {
   const detailed = (details: Details | null) => meta({ ...running(null), details });
   // Before the first status line, an agent is in the folder of its project.
-  expect(detailed(null)).toEqual({ folder: "./", model: null, context: null, high: false });
-  const details = { folder: "crates/odyn-core", model: "Opus 5.5", context: 41 };
-  const want = { folder: "crates/odyn-core", model: "Opus 5.5", context: "41% context", high: false };
+  const none = { folder: "./", branch: null, model: null, context: null, high: false };
+  expect(detailed(null)).toEqual(none);
+  const details = { folder: "crates/odyn-core", branch: "day-0", model: "Opus 5.5", context: 41 };
+  const want = { ...details, context: "41% context", high: false };
   expect(detailed(details)).toEqual(want);
   // Before the first answer there is no context use: the mock then shows 0.
-  const fresh = detailed({ folder: "./", model: "Sonnet 5.5", context: null });
-  expect(fresh).toEqual({ folder: "./", model: "Sonnet 5.5", context: "0% context", high: false });
+  const fresh = detailed({ ...details, folder: "./", model: "Sonnet 5.5", context: null });
+  expect(fresh).toMatchObject({ folder: "./", model: "Sonnet 5.5", context: "0% context" });
   expect(detailed({ ...details, context: 74 }).high).toBe(false);
   expect(detailed({ ...details, context: 75 })).toMatchObject({ context: "75% context", high: true });
-  const outside = detailed({ folder: "/code/tablo", model: null, context: null });
-  expect(outside).toMatchObject({ folder: "/code/tablo", model: null });
-  expect(detailed({ folder: null, model: null, context: 3 }).folder).toBe("./");
+  const outside = detailed({ folder: "/code/tablo", branch: null, model: null, context: null });
+  expect(outside).toMatchObject({ folder: "/code/tablo", branch: null, model: null });
+  expect(detailed({ folder: null, branch: null, model: null, context: 3 }).folder).toBe("./");
 });

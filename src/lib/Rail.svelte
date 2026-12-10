@@ -147,7 +147,7 @@
   >
     <span class="st {glyph(agent)}" aria-hidden="true"></span>
     <b>{name}</b>
-    <small title={line}>{line}</small>
+    {#if line}<small title={line}>{line}</small>{/if}
     <AgentMeta {agent} />
   </button>
 {/snippet}
