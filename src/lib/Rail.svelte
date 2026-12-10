@@ -14,10 +14,15 @@
     onopen: (id: string) => void;
     /** The owner asks to resume a closed agent. */
     onreopen: (id: string) => void;
+    /** The owner closes a stopped agent with its ×. */
+    onclose: (id: string) => void;
     /** The owner asks to rename an agent, with a right click. */
     onedit: (id: string, entry: HTMLElement) => void;
   };
-  let { agents, closed, openId, onwall, oncreate, onopen, onreopen, onedit }: Props = $props();
+  let { agents, closed, openId, onwall, oncreate, onopen, onreopen, onclose, onedit }: Props =
+    $props();
+  const running = $derived(agents.filter((agent) => agent.status !== "stopped"));
+  const stopped = $derived(agents.filter((agent) => agent.status === "stopped"));
 
   function edit(event: MouseEvent, id: string) {
     event.preventDefault();
@@ -25,7 +30,8 @@
   }
 </script>
 
-<!-- The left bar of the mock. `agents` are those of the open project. -->
+<!-- The left bar of the mock. `agents` are those of the open project. Stopped agents
+     have their own section, as closed ones do. -->
 <nav id="rail" aria-label="Agents in the open project">
   <div class="brand">odyn</div>
   <button class="rall" aria-current={openId === null} onclick={onwall}>
@@ -35,25 +41,25 @@
     <span aria-hidden="true">+</span>Start a new agent
   </button>
   <div class="rlist">
-    {#each agents as agent (agent.id)}
-      {@const name = agent.name}
-      {@const line = oneLine(agent)}
-      <button
-        class="rs {glyph(agent)}"
-        class:on={agent.id === openId}
-        aria-label="{name}, {statusLabel(agent)}. Open large."
-        onclick={() => onopen(agent.id)}
-        oncontextmenu={(event) => edit(event, agent.id)}
-      >
-        <span class="st {glyph(agent)}" aria-hidden="true"></span>
-        <b>{name}</b>
-        <small title={line}>{line}</small>
-        <AgentMeta {agent} />
-      </button>
+    {#each running as agent (agent.id)}
+      {@render entry(agent)}
     {:else}
-      <p class="rnone">No agents yet.</p>
+      <p class="rnone">{agents.length ? "No agent runs." : "No agents yet."}</p>
     {/each}
   </div>
+  {#if stopped.length}
+    <div class="rlist">
+      <div class="rhead"><span>Stopped</span></div>
+      {#each stopped as agent (agent.id)}
+        <div class="rrow">
+          {@render entry(agent)}
+          <button class="rx" aria-label="Close {agent.name}" onclick={() => onclose(agent.id)}
+            >×</button
+          >
+        </div>
+      {/each}
+    </div>
+  {/if}
   {#if closed.length}
     <div class="rlist">
       <div class="rhead"><span>Closed</span></div>
@@ -67,6 +73,23 @@
     </div>
   {/if}
 </nav>
+
+{#snippet entry(agent: Agent)}
+  {@const name = agent.name}
+  {@const line = oneLine(agent)}
+  <button
+    class="rs {glyph(agent)}"
+    class:on={agent.id === openId}
+    aria-label="{name}, {statusLabel(agent)}. Open large."
+    onclick={() => onopen(agent.id)}
+    oncontextmenu={(event) => edit(event, agent.id)}
+  >
+    <span class="st {glyph(agent)}" aria-hidden="true"></span>
+    <b>{name}</b>
+    <small title={line}>{line}</small>
+    <AgentMeta {agent} />
+  </button>
+{/snippet}
 
 <style>
   #rail {
@@ -134,6 +157,27 @@
     padding: 6px 8px;
     border-radius: 6px;
     text-align: left;
+  }
+  .rrow {
+    position: relative;
+  }
+  .rrow .rs {
+    padding-right: 28px;
+  }
+  .rx {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 20px;
+    height: 20px;
+    border-radius: 4px;
+    color: var(--dim);
+    font-size: 15px;
+    line-height: 1;
+  }
+  .rx:hover {
+    background: var(--line);
+    color: var(--ink);
   }
   .rs.on {
     background: var(--bg);

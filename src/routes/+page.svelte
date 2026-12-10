@@ -521,6 +521,7 @@
     {openId}
     onwall={() => (openId = null)}
     oncreate={() => newAgent()}
+    onclose={close}
     onopen={openAgent}
     onedit={(id, entry) => edit("agent", id, entry)}
   />
