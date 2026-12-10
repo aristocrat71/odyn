@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::{Project, ProjectId, SessionId, Timestamp};
 
 /// The format this code reads and writes. A change that old code cannot read gets a new number.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 /// The oldest format this code still reads. It is saved again as `VERSION`.
 const OLDEST: u32 = 1;
 
@@ -24,36 +24,26 @@ pub struct Saved {
     pub projects: Vec<Project>,
     /// Oldest first.
     pub sessions: Vec<SavedSession>,
-    /// The sessions that the owner closed and can still resume. Newest first.
-    pub closed: Vec<ClosedSession>,
 }
 
-/// A session that is no longer listed. Its conversation can be resumed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ClosedSession {
-    pub session: SavedSession,
-    /// In UTC.
-    pub closed_at: Timestamp,
-}
-
-/// Format version 1: it had no closed sessions.
+/// Format versions 1 and 2. Version 2 also kept closed sessions, which are dropped now.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct SavedV1 {
+struct SavedOld {
     #[allow(dead_code)]
     version: u32,
     projects: Vec<Project>,
     sessions: Vec<SavedSession>,
+    #[allow(dead_code)]
+    closed: Option<serde::de::IgnoredAny>,
 }
 
-impl From<SavedV1> for Saved {
-    fn from(old: SavedV1) -> Self {
+impl From<SavedOld> for Saved {
+    fn from(old: SavedOld) -> Self {
         Self {
             version: VERSION,
             projects: old.projects,
             sessions: old.sessions,
-            closed: Vec::new(),
         }
     }
 }
@@ -113,16 +103,18 @@ fn parse(text: &str) -> Result<Saved, StoreError> {
     let format = |error: serde_json::Error| StoreError::Format(error.to_string());
     let header: Header = serde_json::from_str(text).map_err(format)?;
     let saved: Saved = match header.version {
-        1 => serde_json::from_str::<SavedV1>(text)
+        1 | 2 => serde_json::from_str::<SavedOld>(text)
             .map_err(format)?
             .into(),
-        2 => serde_json::from_str(text).map_err(format)?,
+        3 => serde_json::from_str(text).map_err(format)?,
         other => return Err(StoreError::Version(other)),
     };
     let known = |id| saved.projects.iter().any(|project| project.id == id);
-    let closed = saved.closed.iter().map(|closed| &closed.session);
-    let mut all = saved.sessions.iter().chain(closed);
-    match all.find(|session| !known(session.project)) {
+    match saved
+        .sessions
+        .iter()
+        .find(|session| !known(session.project))
+    {
         Some(session) => Err(StoreError::NoProject(session.name.clone())),
         None => Ok(saved),
     }

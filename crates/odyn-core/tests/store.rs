@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
 
 use odyn_core::StoreError;
-use odyn_core::{ClosedSession, Project, Registry, Saved, SavedSession, SessionId, Store};
+use odyn_core::{Project, Registry, Saved, SavedSession, SessionId, Store};
 use odyn_core::{StoreProblem, store};
 
 /// A folder of its own for one test. It is removed at the end of the test.
@@ -58,19 +58,10 @@ fn sample() -> Saved {
             Some("5f1c"),
         ),
     ];
-    let closed = ClosedSession {
-        session: session(
-            "019ae8a4-3c00-7000-8000-000000000005",
-            "cedar",
-            Some("0b7d"),
-        ),
-        closed_at: "2026-12-04T11:30:00Z".parse().unwrap(),
-    };
     Saved {
         version: store::VERSION,
         projects: vec![project],
         sessions,
-        closed: vec![closed],
     }
 }
 
@@ -92,8 +83,7 @@ fn the_file_is_readable_text_with_a_version_and_utc_times() {
     let folder = Folder::new();
     folder.store().save(&sample()).unwrap();
     let text = fs::read_to_string(folder.store().path()).unwrap();
-    assert!(text.starts_with("{\n  \"version\": 2,\n  \"projects\": [\n"));
-    assert!(text.contains("\"closed_at\": \"2026-12-04T11:30:00Z\""));
+    assert!(text.starts_with("{\n  \"version\": 3,\n  \"projects\": [\n"));
     assert!(text.contains("\"created_at\": \"2026-12-04T10:15:00Z\""));
     assert!(text.contains("\"claude_session_id\": null"));
     assert!(text.ends_with("}\n"));
@@ -150,10 +140,10 @@ fn a_broken_file_gives_an_error_and_keeps_its_bytes() {
     assert!(matches!(broken(&folder, cut), StoreError::Format(_)));
     assert!(matches!(broken(&folder, ""), StoreError::Format(_)));
 
-    let newer = text_of(|json| json["version"] = 3.into());
+    let newer = text_of(|json| json["version"] = 4.into());
     let error = broken(&folder, &newer);
-    assert!(matches!(error, StoreError::Version(3)));
-    assert!(error.to_string().contains("format version 3"));
+    assert!(matches!(error, StoreError::Version(4)));
+    assert!(error.to_string().contains("format version 4"));
 
     let no_name = text_of(|json| drop(json["projects"][0].as_object_mut().unwrap().remove("name")));
     let error = broken(&folder, &no_name);
@@ -174,9 +164,9 @@ fn a_broken_file_gives_an_error_and_keeps_its_bytes() {
     let lost = text_of(|json| json["projects"] = serde_json::json!([]));
     assert!(matches!(broken(&folder, &lost), StoreError::NoProject(name) if name == "ash"));
 
-    let other = "019ae8a4-3c00-7000-8000-000000000009";
-    let stray = text_of(|json| json["closed"][0]["session"]["project"] = other.into());
-    assert!(matches!(broken(&folder, &stray), StoreError::NoProject(name) if name == "cedar"));
+    // Version 3 has no closed sessions.
+    let closed = text_of(|json| json["closed"] = serde_json::json!([]));
+    assert!(matches!(broken(&folder, &closed), StoreError::Format(_)));
 }
 
 /// A file as version 1 of the format wrote it.
@@ -212,12 +202,11 @@ const VERSION_1: &str = r#"{
 "#;
 
 #[test]
-fn a_file_of_version_1_loads_with_no_closed_sessions_and_is_saved_as_version_2() {
+fn a_file_of_version_1_or_2_loads_and_is_saved_as_version_3() {
     let folder = Folder::new();
     let store = folder.store();
     fs::write(store.path(), VERSION_1).unwrap();
     let mut want = sample();
-    want.closed.clear();
     assert_eq!(store.load().unwrap(), Some(want.clone()));
     // Loading does not change the file. The registry writes the new format at its next change.
     assert_eq!(fs::read_to_string(store.path()).unwrap(), VERSION_1);
@@ -231,12 +220,16 @@ fn a_file_of_version_1_loads_with_no_closed_sessions_and_is_saved_as_version_2()
     assert!(
         fs::read_to_string(store.path())
             .unwrap()
-            .starts_with("{\n  \"version\": 2,")
+            .starts_with("{\n  \"version\": 3,")
     );
 
-    // A file of version 1 with a field of version 2 is not a file of version 1.
-    let mixed = VERSION_1.replace("\"sessions\"", "\"closed\": [],\n  \"sessions\"");
-    assert!(matches!(broken(&folder, &mixed), StoreError::Format(_)));
+    // Version 2 also kept closed sessions. They are dropped.
+    let closed = r#""closed": [{ "session": {}, "closed_at": "2026-12-04T11:30:00Z" }],"#;
+    let version_2 = VERSION_1
+        .replace("\"version\": 1", "\"version\": 2")
+        .replace("\"sessions\"", &format!("{closed}\n  \"sessions\""));
+    fs::write(store.path(), version_2).unwrap();
+    assert_eq!(store.load().unwrap().unwrap().sessions, sample().sessions);
 }
 
 #[test]

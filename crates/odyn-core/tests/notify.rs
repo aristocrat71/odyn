@@ -31,7 +31,6 @@ fn fixture() -> Fixture {
         version: store::VERSION,
         projects: vec![project],
         sessions: vec![session.clone()],
-        closed: Vec::new(),
     };
     let store = Store::new(folder.join("store.json"));
     store.save(&saved).unwrap();

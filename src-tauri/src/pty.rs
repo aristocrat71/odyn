@@ -2,7 +2,7 @@
 
 use crate::hooks::Launcher;
 use odyn_core::launch::{self, StartFailure};
-use odyn_core::{ClosedInfo, Exit, ProjectId, Refused, Registry, Session, SessionId};
+use odyn_core::{Exit, ProjectId, Refused, Registry, Session, SessionId};
 use odyn_core::{SessionInfo, Size};
 use serde::Serialize;
 use std::io;
@@ -205,24 +205,9 @@ pub fn pty_resize(
 }
 
 /// Closes the session: stops its program and removes it. The other sessions stay.
-/// Gives the closed sessions that can be resumed: this one too, if its conversation is known.
 #[tauri::command]
-pub fn pty_stop(registry: State<Registry>, id: SessionId) -> Vec<ClosedInfo> {
+pub fn pty_stop(registry: State<Registry>, id: SessionId) {
     registry.close(id);
-    registry.closed()
-}
-
-/// The closed sessions that can be resumed, newest first.
-#[tauri::command]
-pub fn pty_closed(registry: State<Registry>) -> Vec<ClosedInfo> {
-    registry.closed()
-}
-
-/// Lists a closed session again, stopped. The page then resumes it.
-#[tauri::command]
-pub fn pty_reopen(registry: State<Registry>, id: SessionId) -> Result<SessionInfo, String> {
-    let reopened = registry.reopen(id);
-    reopened.ok_or_else(|| "This closed agent is no longer kept.".to_string())
 }
 
 /// Stops every program and gives the sessions, all stopped. A page that loads calls
