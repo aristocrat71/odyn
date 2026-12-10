@@ -1,7 +1,7 @@
 // The key map of the requirements (section 11), row by row, in each place and on each platform.
 // @ts-expect-error bun has the test runner built in, and its types are not installed
 import { expect, test } from "bun:test";
-import { odynKey, routeKey, type CodedKey, type Place, type Platform, type Route } from "./keys";
+import { isTalkKey, odynKey, routeKey, talkKeyName, type CodedKey, type Place, type Platform, type Route } from "./keys";
 
 const PLATFORMS: Platform[] = ["mac", "windows", "linux"];
 const PLACES: Place[] = [
@@ -32,7 +32,6 @@ const option = (letter: string, sign: string, platform: Platform) =>
 type Goes = "odyn" | "session" | "bar" | "nowhere";
 function goes(route: Route): Goes | "copy" {
   if (route === null) return "nowhere";
-  if (route === "talk") return "odyn";
   if (typeof route === "string") return route === "copy" ? "copy" : "bar";
   return "odyn" in route ? "odyn" : "session";
 }
@@ -40,8 +39,8 @@ function goes(route: Route): Goes | "copy" {
 type Row = [string, (platform: Platform) => CodedKey, pane: Goes, talk: Goes, wall: Goes];
 const digits = [..."123456789"];
 const ROWS: Row[] = [
-  // Hold Space is talk. In the bar the key is left to the text field, and types a space.
-  ["Space", () => key(" ", "Space"), "odyn", "nowhere", "nowhere"],
+  // Space is no talk key: the page holds Option for that. In the bar it types a space.
+  ["Space", () => key(" ", "Space"), "nowhere", "nowhere", "nowhere"],
   ["/", () => key("/", "Slash"), "bar", "nowhere", "nowhere"],
   ...digits.map((d): Row => [`⌘${d}`, (p) => key(d, `Digit${d}`, main(p)), "odyn", "odyn", "odyn"]),
   ["⌃Tab", () => key("Tab", "Tab", ctrl), "odyn", "odyn", "odyn"],
@@ -188,19 +187,24 @@ test("on the wall no key goes to a session, and Odyn's keys never do", () => {
   }
 });
 
-test("Space is talk with an agent open, a space in the talk bar, and nothing on the wall", () => {
+test("Space is no talk key: nothing with an agent open, a space in the talk bar", () => {
   const [pane, talk, wall] = PLACES;
   for (const platform of PLATFORMS) {
-    expect(routeKey(key(" ", "Space"), platform, pane)).toBe("talk");
-    expect(routeKey(key(" ", "Space", shift), platform, pane)).toBe("talk");
-    expect(routeKey(key(" ", "Space"), platform, { at: "pane", appCursor: true })).toBe("talk");
     // Null leaves the key to the text field, or to nobody.
-    expect(routeKey(key(" ", "Space"), platform, talk)).toBeNull();
-    expect(routeKey(key(" ", "Space"), platform, { at: "talk", hasSelection: true })).toBeNull();
-    expect(routeKey(key(" ", "Space"), platform, wall)).toBeNull();
-    // With Ctrl, Alt or ⌘ it is another key, and no talk.
-    for (const mods of [ctrl, alt, { metaKey: true }]) {
-      expect(routeKey(key(" ", "Space", mods), platform, pane)).toBeNull();
+    for (const place of [pane, talk, wall]) {
+      expect(routeKey(key(" ", "Space"), platform, place)).toBeNull();
     }
   }
+});
+
+test("Option held alone is the talk key, and not with another modifier", () => {
+  expect(isTalkKey(key("Alt", "AltLeft", alt))).toBe(true);
+  expect(isTalkKey(key("Alt", "AltRight", alt))).toBe(true);
+  for (const mods of [ctrl, shift, { metaKey: true }]) {
+    expect(isTalkKey(key("Alt", "AltLeft", { ...alt, ...mods }))).toBe(false);
+  }
+  expect(isTalkKey(key("†", "KeyT", alt))).toBe(false);
+  expect(isTalkKey(key(" ", "Space"))).toBe(false);
+  expect(talkKeyName("mac")).toBe("Option");
+  expect(talkKeyName("windows")).toBe("Alt");
 });

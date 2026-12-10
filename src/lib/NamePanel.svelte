@@ -57,6 +57,7 @@
 
 <style>
   .panel {
+    border-radius: var(--radius-lg);
     position: fixed;
     z-index: 5;
     display: grid;
@@ -65,18 +66,17 @@
     padding: 14px 16px;
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 8px;
     box-shadow: 0 14px 36px rgb(0 0 0 / 0.3);
   }
   label {
     font-weight: 600;
   }
   input {
+    border-radius: var(--radius);
     height: 32px;
     padding: 0 10px;
     background: var(--well);
     border: 1px solid var(--line);
-    border-radius: 6px;
     font-size: 13px;
   }
   .panel :global(p) {

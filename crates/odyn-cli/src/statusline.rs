@@ -51,16 +51,46 @@ fn input() -> Option<Vec<u8>> {
     read.recv_timeout(INPUT).ok()
 }
 
-/// The branch of the git checkout at `folder`, else its short commit. `None` outside git.
+/// The branch of the git checkout at `folder` after the branch it was made from, such as
+/// "main/new-ui", else its short commit. `None` outside git.
 fn branch(folder: &str) -> Option<String> {
     let git = |args: &[&str]| {
         let mut git = Command::new("git");
         git.args(["-C", folder, "--no-optional-locks"]).args(args);
         let out = git.stderr(Stdio::null()).output().ok()?;
-        let name = String::from_utf8(out.stdout).ok()?.trim().to_string();
-        (out.status.success() && !name.is_empty()).then_some(name)
+        let text = String::from_utf8(out.stdout).ok()?.trim().to_string();
+        (out.status.success() && !text.is_empty()).then_some(text)
     };
-    git(&["symbolic-ref", "--short", "HEAD"]).or_else(|| git(&["rev-parse", "--short", "HEAD"]))
+    let Some(name) = git(&["symbolic-ref", "--short", "HEAD"]) else {
+        return git(&["rev-parse", "--short", "HEAD"]);
+    };
+    // The oldest entry of a branch's log names what it was made from, unless that has expired.
+    let log = git(&[
+        "reflog",
+        "show",
+        "--format=%gs",
+        &format!("refs/heads/{name}"),
+    ]);
+    let made = log.and_then(|log| Some(log.lines().last()?.strip_prefix(MADE)?.to_string()));
+    let made = made.filter(|from| from != "HEAD" && !is_commit(from));
+    let base = made.or_else(|| git(&["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]));
+    match base.as_deref().map(plain) {
+        Some(base) if base != name => Some(format!("{base}/{name}")),
+        _ => Some(name),
+    }
+}
+
+const MADE: &str = "branch: Created from ";
+
+/// A branch's name without the remote or the refs folder: "origin/main" is "main".
+fn plain(branch: &str) -> &str {
+    let branch = branch.strip_prefix("refs/heads/").unwrap_or(branch);
+    let branch = branch.strip_prefix("refs/remotes/").unwrap_or(branch);
+    branch.strip_prefix("origin/").unwrap_or(branch)
+}
+
+fn is_commit(text: &str) -> bool {
+    text.len() >= 7 && text.chars().all(|c| c.is_ascii_hexdigit())
 }
 
 /// Gives `None` when there is nobody to send the details to.

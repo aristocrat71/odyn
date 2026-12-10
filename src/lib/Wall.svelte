@@ -13,12 +13,15 @@
     onopen: (id: string) => void;
     /** The owner asks to resume a stopped agent, or to start it again. */
     onstart: (agent: Agent) => void;
+    /** The owner closes a stopped agent with its ×. */
+    onclose: (id: string) => void;
     /** The agent's terminal. It stays the same one in a tile and large. */
     terminal: Snippet<[Agent, View]>;
     /** What shows when the project has no agent. */
     empty: Snippet;
   };
-  let { agents, projectId, openId, onopen, onstart, terminal, empty }: Props = $props();
+  let { agents, projectId, openId, onopen, onstart, onclose, terminal, empty }: Props =
+    $props();
 
   let grid: HTMLDivElement;
   let last: string | null = null;
@@ -59,6 +62,12 @@
           </span>
           {#if agent.status !== "running"}
             <button class="btn" onclick={(event) => start(event, agent)}>{startLabel(agent)}</button>
+            <button
+              class="tx"
+              aria-label="Close {name}"
+              title="Close"
+              onclick={(event) => (event.stopPropagation(), onclose(agent.id))}>×</button
+            >
           {/if}
           <AgentMeta {agent} />
         </header>
@@ -75,7 +84,7 @@
   .grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-    gap: 12px;
+    gap: 10px;
   }
   .grid.staged {
     display: flex;
@@ -83,6 +92,7 @@
     min-height: 0;
   }
   .tile {
+    border-radius: var(--radius-lg);
     display: flex;
     flex-direction: column;
     min-width: 0;
@@ -90,17 +100,16 @@
     overflow: hidden;
     background: var(--well);
     border: 1px solid var(--line);
-    border-radius: 6px;
     cursor: pointer;
   }
   .tile[hidden] {
     display: none;
   }
   .tile.large {
+    border-radius: 0;
     flex: 1;
     height: auto;
     border: 0;
-    border-radius: 0;
     cursor: auto;
   }
   .tile:hover {
@@ -109,19 +118,27 @@
   .tile.waiting {
     border-color: var(--wait);
   }
-  .waiting > header {
-    background: color-mix(in srgb, var(--wait) 14%, var(--surface));
-  }
   .waiting .tst {
     color: var(--wait);
+  }
+  .tx {
+    width: 24px;
+    height: 24px;
+    border-radius: var(--radius);
+    color: var(--dim);
+    font-size: 17px;
+    line-height: 1;
+  }
+  .tx:hover {
+    background: var(--line);
+    color: var(--ink);
   }
   header {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 6px 10px;
-    padding: 5px 6px 5px 12px;
-    background: var(--surface);
+    padding: 8px 10px 6px 12px;
     border-bottom: 1px solid var(--line);
   }
   header :global(.meta) {

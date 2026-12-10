@@ -1,12 +1,13 @@
-/* Colour tokens and base rules, copied from docs/odyn-ui-mock.html. */
-:root{--bg:#eeecf3;--surface:#f8f7fb;--well:#ffffff;--ink:#1e1b2b;--dim:#5d5970;--line:#cfccdb;--accent:#3346c8;--wait:#9a5200;--ok:#1b7a52;--live:#c2224a;--bubble:#f1eff7;--sans:"Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#17161d;--surface:#201f29;--well:#111016;--ink:#ebe8f2;--dim:#a39fb5;--line:#383645;--accent:#93a4ff;--wait:#ffb84d;--ok:#6fd6a0;--live:#ff6b8b;--bubble:rgb(255 255 255/.07)}}
-:root[data-theme="dark"]{color-scheme:dark;--bg:#17161d;--surface:#201f29;--well:#111016;--ink:#ebe8f2;--dim:#a39fb5;--line:#383645;--accent:#93a4ff;--wait:#ffb84d;--ok:#6fd6a0;--live:#ff6b8b;--bubble:rgb(255 255 255/.07)}
+/* Colour tokens and base rules: Catppuccin Latte and Mocha, as in the owner's kitty, with
+   slightly rounded corners. --tab is the open tab, as kitty's active tab. */
+:root{--radius:4px;--radius-lg:6px;--bg:#dce0e8;--surface:#e6e9ef;--well:#eff1f5;--ink:#4c4f69;--dim:#6c6f85;--line:#bcc0cc;--accent:#1e66f5;--wait:#fe640b;--ok:#40a02b;--live:#d20f39;--tab:#8839ef;--bubble:#e6e9ef;--sans:"Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#11111b;--surface:#181825;--well:#1e1e2e;--ink:#cdd6f4;--dim:#a6adc8;--line:#45475a;--accent:#89b4fa;--wait:#fab387;--ok:#a6e3a1;--live:#f38ba8;--tab:#cba6f7;--bubble:#313244}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#11111b;--surface:#181825;--well:#1e1e2e;--ink:#cdd6f4;--dim:#a6adc8;--line:#45475a;--accent:#89b4fa;--wait:#fab387;--ok:#a6e3a1;--live:#f38ba8;--tab:#cba6f7;--bubble:#313244}
 
-/* Terminal colours that the mock has no token for. */
-:root{--term-black:#1e1b2b;--term-white:#cfccdb;--term-bright-white:#f8f7fb;--term-magenta:#8a3fb0;--term-cyan:#0f7285}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--term-black:#383645;--term-white:#ebe8f2;--term-bright-white:#ffffff;--term-magenta:#d19cff;--term-cyan:#6fcfe0}}
-:root[data-theme="dark"]{--term-black:#383645;--term-white:#ebe8f2;--term-bright-white:#ffffff;--term-magenta:#d19cff;--term-cyan:#6fcfe0}
+/* Terminal colours with no token above: kitty's Catppuccin ANSI colours. */
+:root{--term-black:#5c5f77;--term-bright-black:#6c6f85;--term-white:#acb0be;--term-bright-white:#bcc0cc;--term-magenta:#ea76cb;--term-cyan:#179299}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--term-black:#45475a;--term-bright-black:#585b70;--term-white:#a6adc8;--term-bright-white:#bac2de;--term-magenta:#f5c2e7;--term-cyan:#94e2d5}}
+:root[data-theme="dark"]{--term-black:#45475a;--term-bright-black:#585b70;--term-white:#a6adc8;--term-bright-white:#bac2de;--term-magenta:#f5c2e7;--term-cyan:#94e2d5}
 
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
@@ -14,7 +15,7 @@ body{background:var(--bg);color:var(--ink);font:13px/1.5 var(--sans)}
 button,input{font:inherit;color:inherit}
 button{cursor:pointer;background:none;border:0;padding:0}
 :focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-.btn{display:inline-flex;align-items:center;gap:8px;min-height:30px;padding:0 12px;background:var(--surface);border:1px solid var(--line);border-radius:6px;font-weight:500;white-space:nowrap}
+.btn{display:inline-flex;align-items:center;gap:8px;min-height:30px;padding:0 12px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);font-weight:500;white-space:nowrap}
 .btn:hover{border-color:var(--ink)}
 
 /* The status glyphs and the line of details under an agent, shared by the left bar, the wall and the open agent. */
@@ -27,7 +28,7 @@ button{cursor:pointer;background:none;border:0;padding:0}
 .meta{display:flex;flex-wrap:wrap;gap:0 10px;color:var(--dim);font-size:11px}
 .meta .p{font-family:var(--mono);overflow-wrap:anywhere}
 .meta .hi{color:var(--wait)}
-.tnm{font-size:17px;font-weight:700;letter-spacing:-.01em;border-radius:4px}
+.tnm{font-size:17px;font-weight:700;letter-spacing:-.01em;border-radius:var(--radius)}
 .tst{display:inline-flex;align-items:center;gap:7px;margin-right:auto;color:var(--dim);font-size:12px}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes pulse{50%{opacity:.35;transform:scale(.75)}}

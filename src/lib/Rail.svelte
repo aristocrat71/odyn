@@ -34,6 +34,16 @@
     onresume,
   }: Props = $props();
   let query = $state("");
+  let searchOpen = $state(false);
+  let searchBox = $state<HTMLInputElement>();
+  $effect(() => {
+    if (searchOpen) searchBox?.focus();
+  });
+
+  function toggleSearch() {
+    searchOpen = !searchOpen;
+    if (!searchOpen) query = "";
+  }
   const searching = $derived(query.trim() !== "");
   const named = <T extends { name: string }>(list: T[]) =>
     searching ? list.filter((one) => matches(query, one.name)) : list;
@@ -48,7 +58,7 @@
   function searchKey(event: KeyboardEvent) {
     if (event.key !== "Escape") return;
     query = "";
-    (event.currentTarget as HTMLInputElement).blur();
+    searchOpen = false;
   }
 
   function edit(event: MouseEvent, id: string) {
@@ -61,28 +71,52 @@
      have their own section. A closed agent's conversation is found by the search. -->
 <nav id="rail" aria-label="Agents in the open project">
   <div class="brand">odyn</div>
-  <button class="rall" aria-current={openId === null} onclick={onwall}>
-    <span>All agents</span><span>{agents.length}</span>
-  </button>
-  <input
-    class="rsearch"
-    type="search"
-    placeholder="Search agents and conversations"
-    aria-label="Search agents and saved conversations"
-    spellcheck="false"
-    bind:value={query}
-    onfocus={onsearch}
-    onkeydown={searchKey}
-  />
-  <button class="rnew" onclick={oncreate}>
-    <span aria-hidden="true">+</span>Start a new agent
-  </button>
+  <div class="rtools">
+    <button
+      class="rib"
+      aria-label="Search agents and saved conversations"
+      aria-expanded={searchOpen}
+      title="Search"
+      onclick={toggleSearch}
+    >
+      <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5 14 14" /></svg>
+    </button>
+    <button
+      class="rib rall"
+      aria-current={openId === null}
+      aria-label="All agents, {agents.length}"
+      title="All agents"
+      onclick={onwall}
+    >
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <rect x="2" y="2" width="5" height="5" /><rect x="9" y="2" width="5" height="5" />
+        <rect x="2" y="9" width="5" height="5" /><rect x="9" y="9" width="5" height="5" />
+      </svg>
+      <span>{agents.length}</span>
+    </button>
+    <button class="rib" aria-label="Start a new agent" title="Start a new agent" onclick={oncreate}>
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11" /></svg>
+    </button>
+  </div>
+  {#if searchOpen}
+    <input
+      bind:this={searchBox}
+      class="rsearch"
+      type="search"
+      placeholder="Search agents and conversations"
+      aria-label="Search agents and saved conversations"
+      spellcheck="false"
+      bind:value={query}
+      onfocus={onsearch}
+      onkeydown={searchKey}
+    />
+  {/if}
   <div class="rlist">
     {#each running as agent (agent.id)}
       {@render entry(agent)}
     {:else}
       {#if !searching}
-        <p class="rnone">{agents.length ? "No agent runs." : "No agents yet."}</p>
+        <p class="rnone">{agents.length ? "No active agents." : "No agents yet."}</p>
       {/if}
     {/each}
   </div>
@@ -141,7 +175,7 @@
     min-height: 0;
     overflow: auto;
     padding: 14px 10px 12px;
-    background: var(--surface);
+    background: var(--bg);
     border-right: 1px solid var(--line);
   }
   .brand {
@@ -150,38 +184,50 @@
     font-weight: 700;
     letter-spacing: -0.02em;
   }
-  .rall {
+  .rtools {
     display: flex;
-    justify-content: space-between;
-    width: 100%;
-    padding: 7px 8px;
-    border-radius: 6px;
-    text-align: left;
+    gap: 4px;
   }
-  .rall:hover,
-  .rall[aria-current="true"],
-  .rnew:hover,
+  /* The three buttons share the row's width. */
+  .rib {
+    border-radius: var(--radius);
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 40px;
+    border: 1px solid var(--line);
+    color: var(--dim);
+    font-size: 14px;
+  }
+  .rib svg {
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+  }
+  .rib:hover,
   .rs:hover {
-    background: var(--bg);
+    background: var(--surface);
+  }
+  .rib:hover,
+  .rib[aria-expanded="true"],
+  .rall[aria-current="true"] {
+    color: var(--ink);
   }
   .rall[aria-current="true"] {
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--line);
     font-weight: 600;
   }
-  .rnew {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    padding: 7px 8px;
-    border-radius: 6px;
-    font-weight: 500;
-    text-align: left;
-  }
   .rsearch {
+    border-radius: var(--radius);
     width: 100%;
     padding: 6px 8px;
     border: 1px solid var(--line);
-    border-radius: 6px;
     outline: 0;
     background: var(--bg);
     color: inherit;
@@ -211,13 +257,13 @@
     font-size: 12px;
   }
   .rs {
+    border-radius: var(--radius);
     display: grid;
     grid-template-columns: 12px minmax(0, 1fr);
     align-items: center;
     gap: 0 9px;
     width: 100%;
     padding: 6px 8px;
-    border-radius: 6px;
     text-align: left;
   }
   .rrow {
@@ -227,12 +273,12 @@
     padding-right: 28px;
   }
   .rx {
+    border-radius: var(--radius);
     position: absolute;
     top: 4px;
     right: 4px;
     width: 20px;
     height: 20px;
-    border-radius: 4px;
     color: var(--dim);
     font-size: 15px;
     line-height: 1;
@@ -240,10 +286,6 @@
   .rx:hover {
     background: var(--line);
     color: var(--ink);
-  }
-  .rs.on {
-    background: var(--bg);
-    box-shadow: inset 0 0 0 1px var(--line);
   }
   .rs b {
     font-size: 14px;
@@ -265,9 +307,22 @@
     margin-top: 2px;
   }
   .rnone {
-    margin: 0;
+    margin: 0 0 12px;
     padding: 0 8px;
     color: var(--dim);
+  }
+  /* The open agent has the open project tab's mauve block with dark text. */
+  .rs.on {
+    background: var(--tab);
+    color: var(--bg);
+  }
+  .rs.on small,
+  .rs.on :global(.meta) {
+    color: inherit;
+    opacity: 0.8;
+  }
+  .rs.on :global(.meta .hi) {
+    color: inherit;
   }
   @media (max-width: 760px) {
     #rail {

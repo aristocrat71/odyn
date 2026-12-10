@@ -127,25 +127,24 @@
   #tabs {
     grid-column: 2;
     display: flex;
-    align-items: flex-end;
+    align-items: center;
     gap: 4px;
     min-height: 45px;
-    padding: 8px 16px 0;
+    padding: 6px 16px;
     overflow-x: auto;
-    background: var(--surface);
+    background: var(--bg);
     border-bottom: 1px solid var(--line);
   }
   .ptab {
+    border-radius: var(--radius);
     flex: none;
     display: flex;
     align-items: center;
-    gap: 10px;
-    height: 36px;
-    margin-bottom: -1px;
-    padding: 0 12px 0 14px;
-    border: 1px solid transparent;
-    border-bottom: 0;
-    border-radius: 8px 8px 0 0;
+    justify-content: space-between;
+    gap: 12px;
+    min-width: 120px;
+    height: 32px;
+    padding: 0 16px;
     color: var(--dim);
     font-size: 14px;
     font-weight: 600;
@@ -153,23 +152,27 @@
   .ptab:hover {
     color: var(--ink);
   }
+  /* The open tab is a mauve block with dark text, as kitty's active tab. */
   .ptab[aria-selected="true"] {
-    background: var(--bg);
-    border-color: var(--line);
-    color: var(--ink);
+    background: var(--tab);
+    color: var(--bg);
+  }
+  .ptab[aria-selected="true"] :is(.num, kbd) {
+    color: inherit;
   }
   .num {
-    min-width: 18px;
-    padding: 0 5px;
-    border-radius: 9px;
-    background: var(--wait);
-    color: var(--well);
+    color: var(--wait);
     font-weight: 700;
-    font-size: 12px;
-    line-height: 18px;
-    text-align: center;
+    font-size: 13px;
+  }
+  .num::before {
+    content: "(";
+  }
+  .num::after {
+    content: ")";
   }
   #tip {
+    border-radius: var(--radius-lg);
     position: fixed;
     z-index: 6;
     display: grid;
@@ -177,7 +180,6 @@
     padding: 8px 12px;
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 8px;
     box-shadow: 0 8px 24px rgb(0 0 0 / 0.3);
     font-size: 12px;
     font-weight: 600;
@@ -199,16 +201,13 @@
     font: 500 11px var(--mono);
   }
   .ib {
+    border-radius: var(--radius);
     flex: none;
     display: grid;
     place-items: center;
     width: 30px;
     height: 30px;
-    border-radius: 6px;
     font-size: 15px;
-  }
-  #tabs > .ib {
-    margin-bottom: 3px;
   }
   .tools {
     flex: none;
@@ -216,15 +215,15 @@
     align-items: center;
     gap: 8px;
     margin-left: auto;
-    padding: 0 0 6px 16px;
+    padding-left: 16px;
   }
   .wb {
+    border-radius: var(--radius);
     display: flex;
     align-items: center;
     gap: 7px;
     height: 30px;
     padding: 0 9px;
-    border-radius: 6px;
     color: var(--wait);
     font-weight: 700;
   }

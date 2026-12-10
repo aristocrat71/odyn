@@ -23,7 +23,7 @@
   import Terminal from "$lib/terminal/Terminal.svelte";
   import { begin, step, target, touch, type Cycle } from "$lib/mru";
   import { drawsWithWebgl, tileSize, type Size } from "$lib/wall";
-  import { platformOf, routeKey, type OdynAction } from "$lib/terminal/keys";
+  import { isTalkKey, platformOf, routeKey, type OdynAction } from "$lib/terminal/keys";
   import * as pty from "$lib/terminal/pty";
 
   const platform = platformOf(navigator.platform);
@@ -100,11 +100,17 @@
   const editedProject = $derived(projects.find((project) => project.id === editing?.id));
   const editedAgent = $derived(agents.find((agent) => agent.id === editing?.id));
 
-  /** Opens a project on its wall, as in the mock. */
+  /** The agent that each project had open full screen when the owner left it. */
+  const openIn = new Map<string, string | null>();
+
+  /** Opens a project as the owner left it: on its wall, or on the agent it had open. */
   function show(id: string) {
     if (id === projectId) return;
+    if (projectId) openIn.set(projectId, openId);
     projectId = id;
-    openId = null;
+    const kept = openIn.get(id);
+    const there = agents.some((agent) => agent.id === kept && agent.project === id);
+    openId = kept && there ? kept : null;
     cycle = null;
   }
 
@@ -232,6 +238,7 @@
     }
     for (const agent of mine) live.delete(agent.id);
     agents = agents.filter((agent) => agent.project !== id);
+    openIn.delete(id);
     if (id === projectId) {
       projectId = store.neighbour(projects, id);
       openId = null;
@@ -430,6 +437,34 @@
     void shown.catch((error) => (settle(), failed(error)));
   }
 
+  /** Option must be held alone this long before recording starts, so a quick ⌥ shortcut is no talk. */
+  const OPTION_HOLD = 250;
+  let optionWait: ReturnType<typeof setTimeout> | undefined;
+  /** True while a hold of Option records. */
+  let optionTalks = false;
+
+  /** A key goes down. Option alone begins a hold, and any other key ends it unheard. */
+  function optionDown(event: KeyboardEvent) {
+    if (!isTalkKey(event)) return optionUp(true);
+    if (event.repeat || optionWait || optionTalks) return;
+    optionWait = setTimeout(() => {
+      optionWait = undefined;
+      listen(true);
+      optionTalks = listening;
+    }, OPTION_HOLD);
+  }
+
+  /** Option comes up: the recording is heard, or dropped when the hold became a shortcut. */
+  function optionUp(drop: boolean) {
+    clearTimeout(optionWait);
+    optionWait = undefined;
+    if (!optionTalks) return;
+    optionTalks = false;
+    if (!drop) return listen(false);
+    listening = false;
+    void opening?.then(mic.drop).catch((error) => console.warn("drop the recording", error));
+  }
+
   /** The talk hotkey goes down or up, in any app. Odyn comes to the front and listens. */
   function hotkeyed({ down, front }: hotkey.Press) {
     if (!down) return listen(false);
@@ -438,6 +473,22 @@
     if (to.record) listen(true);
     else unheard = to.say;
   }
+
+  /** Puts the keys in the talk bar, unless the owner types in another field or a panel. */
+  function focusTalk() {
+    if (editing || panel || document.activeElement instanceof HTMLInputElement) return;
+    void tick().then(() => talk?.focus());
+  }
+
+  // The talk bar takes the keys when an agent opens large, and when the open agent stops working.
+  let focusedFor: string | null = null;
+  let wasWorking = false;
+  $effect(() => {
+    const working = !!open && glyph(open) === "working";
+    if (openId && (openId !== focusedFor || (wasWorking && !working))) focusTalk();
+    focusedFor = openId;
+    wasWorking = working;
+  });
 
   // The recording ends when its agent stops or leaves the screen.
   $effect(() => {
@@ -453,6 +504,8 @@
       if (event.key === "Escape") editing = null;
       return;
     }
+    // Option is no sign, so it talks also from the talk bar.
+    optionDown(event);
     // The talk bar routes its own keys, and gives Odyn's shortcuts to `odyn`.
     // The search field of the left bar takes its own keys too.
     if (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement) {
@@ -470,7 +523,6 @@
     event.preventDefault();
     if (action === "focus-talk") talk?.focus();
     else if (action === "copy") pane.copySelection();
-    else if (action === "talk") listen(!event.repeat || listening);
     else if (typeof action === "object") sendKeys(action.send);
   }
 
@@ -484,7 +536,7 @@
 
   function onkeyup(event: KeyboardEvent) {
     if (event.key === "Control") endCycle();
-    if (event.key === " ") listen(false);
+    if (event.key === "Alt") optionUp(false);
   }
 
   // A click must not leave the focus on a button: Enter or Space would press it again.
@@ -541,7 +593,7 @@
   {onkeydowncapture}
   {onkeyup}
   {onmousedown}
-  onblur={() => (endCycle(), listen(false))}
+  onblur={() => (endCycle(), optionUp(true), listen(false))}
 />
 
 <!-- The layout of the mock. -->
@@ -618,7 +670,14 @@
       </div>
     {/if}
     <!-- Every agent keeps one terminal, in its tile, so a hidden agent keeps its text. -->
-    <Wall {agents} {projectId} openId={open?.id ?? null} onopen={openAgent} onstart={restart}>
+    <Wall
+      {agents}
+      {projectId}
+      openId={open?.id ?? null}
+      onopen={openAgent}
+      onstart={restart}
+      onclose={close}
+    >
       {#snippet terminal(agent, shown)}
         {@const start = startSize(shown === "large")}
         <Terminal
@@ -733,11 +792,7 @@
     align-items: center;
     gap: 6px 10px;
     padding: 8px 20px;
-    background: var(--surface);
     border-bottom: 1px solid var(--line);
-  }
-  header.waiting {
-    background: color-mix(in srgb, var(--wait) 14%, var(--surface));
   }
   .waiting .tst {
     color: var(--wait);
@@ -747,6 +802,7 @@
     margin: -3px 0 2px;
   }
   .note {
+    border-radius: var(--radius-lg);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -755,7 +811,6 @@
     padding: 10px 14px;
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 6px;
   }
   .note p {
     flex: 1 1 40ch;
@@ -763,10 +818,10 @@
     overflow-wrap: anywhere;
   }
   .staged .note {
+    border-radius: 0;
     margin: 0;
     padding: 8px 20px;
     border-width: 0 0 1px;
-    border-radius: 0;
   }
   .empty {
     display: grid;
@@ -785,7 +840,7 @@
   #dock {
     grid-column: 2;
     padding: 10px 16px;
-    background: var(--surface);
+    background: var(--bg);
     border-top: 1px solid var(--line);
   }
   #dock[hidden] {

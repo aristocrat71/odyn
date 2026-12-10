@@ -111,6 +111,12 @@ pub fn mic_stop(app: AppHandle, mic: State<Mic>) -> Result<Heard, String> {
     Ok(Heard::Text { text })
 }
 
+/// Closes the microphone and drops the recording unheard: the hold became a shortcut.
+#[tauri::command(async)]
+pub fn mic_drop(mic: State<Mic>) {
+    locked(&mic.0).take();
+}
+
 fn file(app: &AppHandle) -> Result<PathBuf, String> {
     let cache = app.path().app_cache_dir();
     let cache =

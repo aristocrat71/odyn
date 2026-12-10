@@ -71,10 +71,10 @@ const HIGH = 75;
 /** The full name of an agent, for the tooltip of its short name. */
 export const fullName = (agent: Agent) => agent.topic ?? agent.name;
 
-const BRANCH_WORDS = 3;
-const BRANCH_CHARS = 20;
+const BRANCH_WORDS = 4;
+const BRANCH_CHARS = 28;
 
-/** A branch name cut to 3 words and 20 characters. Its words end at "/", "-" and "_". */
+/** A branch name cut to 4 words and 28 characters. Its words end at "/", "-" and "_". */
 export function shortBranch(branch: string): string {
   const words = branch.split(/(?<=[/_-])/).slice(0, BRANCH_WORDS);
   const short = words.join("").slice(0, BRANCH_CHARS).replace(/[/_-]+$/, "");

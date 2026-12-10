@@ -2,7 +2,7 @@
   import { tick } from "svelte";
   import type { Named } from "$lib/route";
   import { hear as heardInto, plan, type Act, type Around } from "$lib/talk";
-  import { isImagePaste, routeKey } from "$lib/terminal/keys";
+  import { isImagePaste, routeKey, talkKeyName } from "$lib/terminal/keys";
   import * as pictureFiles from "$lib/pictures";
   import { kept, nextNumber, pieces, tag, thumbnail, type Piece, type Picture } from "$lib/pictures";
   import type { OdynAction, Platform } from "$lib/terminal/keys";
@@ -183,7 +183,7 @@
     autocomplete="off"
     spellcheck="false"
     aria-label="Command for the open agent"
-    placeholder="Hold Space and talk, or type."
+    placeholder="Hold {talkKeyName(platform)} and talk, or type."
     bind:this={input}
     bind:value={text}
     {onkeydown}
@@ -215,6 +215,7 @@
 <style>
   /* One line of text gives the mock's bar: 48px high, with everything centred. */
   #talk {
+    border-radius: var(--radius-lg);
     display: flex;
     flex-wrap: wrap;
     align-items: flex-end;
@@ -223,7 +224,6 @@
     padding: 0 6px 0 16px;
     background: var(--well);
     border: 1px solid var(--line);
-    border-radius: 24px;
   }
   /* Pasted pictures sit above the text, each with its tag under it. */
   .pics {
@@ -239,10 +239,10 @@
     margin: 0;
   }
   .pics img {
+    border-radius: var(--radius);
     display: block;
     height: 64px;
     border: 1px solid var(--line);
-    border-radius: 8px;
   }
   .pics figcaption {
     margin-top: 4px;
@@ -376,6 +376,7 @@
     white-space: nowrap;
   }
   #mic {
+    border-radius: var(--radius);
     flex: none;
     display: inline-flex;
     align-items: center;
@@ -383,14 +384,13 @@
     height: 36px;
     margin-bottom: 5px;
     padding: 0 14px;
-    border-radius: 18px;
     background: var(--ink);
     color: var(--bg);
     font-weight: 600;
   }
   .live #mic {
     background: var(--live);
-    color: #fff;
+    color: var(--bg);
   }
   #mic svg {
     width: 15px;

@@ -8,7 +8,7 @@ export type Key = Pick<KeyboardEvent, "key" | "ctrlKey" | "altKey" | "metaKey" |
 /** A key with its place on the keyboard. Alt changes the letter of a key, but not its code. */
 export type CodedKey = Key & Pick<KeyboardEvent, "code">;
 
-export type PaneAction = { send: string } | "focus-talk" | "talk" | "copy" | null;
+export type PaneAction = { send: string } | "focus-talk" | "copy" | null;
 export type TalkAction = { send: string } | "submit" | "clear" | null;
 /** What a shortcut of Odyn does. `project` counts the tabs from 0. */
 export type OdynAction =
@@ -52,6 +52,13 @@ function isCopy(e: Key, platform: Platform) {
   return platform === "mac" ? e.metaKey && !e.ctrlKey : e.ctrlKey && e.shiftKey && !e.metaKey;
 }
 
+/** The talk key: Option, or Alt outside macOS, held alone. With another key it is a shortcut
+ * or a sign, and no talk. */
+export const isTalkKey = (e: Key) =>
+  e.key === "Alt" && !e.ctrlKey && !e.metaKey && !e.shiftKey;
+
+export const talkKeyName = (platform: Platform) => (platform === "mac" ? "Option" : "Alt");
+
 /** A key pressed while the talk bar is not focused. `appCursor` is the program's DECCKM mode. */
 export function paneKey(e: Key, platform: Platform, appCursor: boolean): PaneAction {
   if (isCopy(e, platform)) return "copy";
@@ -67,8 +74,6 @@ export function paneKey(e: Key, platform: Platform, appCursor: boolean): PaneAct
   if (e.key === "Tab") return { send: e.shiftKey ? ESC + "[Z" : "\t" };
   // Some keyboard layouts type "/" with Shift.
   if (e.key === "/") return "focus-talk";
-  // Hold Space is talk. The page starts on the press and stops on the release.
-  if (e.key === " ") return "talk";
   if (e.shiftKey) return null;
   if (e.key === "Escape") return { send: ESC };
   return menuKey(e, appCursor) ?? (/^[1-9]$/.test(e.key) ? { send: e.key } : null);
