@@ -23,9 +23,9 @@
   ]);
   // Not in the mock. A command for Odyn is the whole text: one more word, and it is for the agent.
   const say = [
-    ["birch, run the tests", "Send a command to another agent of the project"],
+    ["fix login bug, run the tests", "Send a command to another agent of the project"],
     ["new session", "Start a new agent"],
-    ["stop session, stop birch", "Close the open agent, or the one you name"],
+    ["stop session, stop fix login bug", "Close the open agent, or the one you name"],
     ["open cedar", "Open an agent of the project"],
     ["switch to odyn", "Switch to the project you name"],
     ["next waiting", "Go to the next agent that waits on you"],

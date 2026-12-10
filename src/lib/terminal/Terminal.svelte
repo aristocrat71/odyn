@@ -27,6 +27,8 @@
     onreply?: (data: string) => void;
     /** The owner clicked an http or https link in the output. */
     onlink?: (url: string) => void;
+    /** The program set the terminal's title. */
+    ontitle?: (title: string) => void;
   };
   let {
     active = true,
@@ -38,6 +40,7 @@
     onresize,
     onreply,
     onlink,
+    ontitle,
   }: Props = $props();
 
   // The mock's sizes: 13px for the open agent, 12px in a tile.
@@ -213,6 +216,7 @@
     t.onData((data) => onreply?.(data));
     t.onResize(({ cols, rows }) => onresize?.(cols, rows));
     t.onRender(() => coverInputBox(t));
+    t.onTitleChange((title) => ontitle?.(title));
     document.addEventListener("copy", oncopy);
 
     // xterm draws no cursor until its first focus. Leaving the other screen also starts it.

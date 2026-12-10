@@ -16,6 +16,7 @@
   import type { Act } from "$lib/talk";
   import * as mic from "$lib/mic";
   import { send as sendPieces, type Piece } from "$lib/pictures";
+  import { isOwnerNamed, markOwnerNamed, nameChoices, titleName } from "$lib/title";
   import * as store from "$lib/projects";
   import Terminal from "$lib/terminal/Terminal.svelte";
   import { begin, step, target, touch, type Cycle } from "$lib/mru";
@@ -185,6 +186,28 @@
 
   async function renameAgent(agent: Agent, name: string) {
     agent.name = (await pty.renameSession(agent.id, name)).name;
+    markOwnerNamed(agent.id);
+  }
+
+  /** The last name that each agent's title gave. The title changes many times a second. */
+  const titles = new Map<string, string>();
+
+  /** Names the agent after the topic Claude Code gives its conversation. */
+  async function titled(id: string, title: string) {
+    const name = titleName(title);
+    const agent = agents.find((agent) => agent.id === id);
+    if (!name || !agent || titles.get(id) === name || isOwnerNamed(id)) return;
+    titles.set(id, name);
+    const choices = nameChoices(name);
+    if (choices.includes(agent.name)) return;
+    for (const choice of choices) {
+      try {
+        agent.name = (await pty.renameSession(id, choice)).name;
+        return;
+      } catch {
+        // Another agent of the project has this name. The next choice has a number.
+      }
+    }
   }
 
   /** Removes a project. Its agents close with it, so the owner confirms that first. */
@@ -598,6 +621,7 @@
           onready={() => paneReady(agent.id)}
           onresize={(cols, rows) => resized(agent.id, { cols, rows })}
           onreply={(data) => live.get(agent.id)?.session?.write(data)}
+          ontitle={(title) => void titled(agent.id, title)}
           onlink={(url) => openUrl(url).catch((error) => console.warn("open link", error))}
         />
       {/snippet}
