@@ -34,6 +34,16 @@
     onresume,
   }: Props = $props();
   let query = $state("");
+  let searchOpen = $state(false);
+  let searchBox = $state<HTMLInputElement>();
+  $effect(() => {
+    if (searchOpen) searchBox?.focus();
+  });
+
+  function toggleSearch() {
+    searchOpen = !searchOpen;
+    if (!searchOpen) query = "";
+  }
   const searching = $derived(query.trim() !== "");
   const named = <T extends { name: string }>(list: T[]) =>
     searching ? list.filter((one) => matches(query, one.name)) : list;
@@ -48,7 +58,7 @@
   function searchKey(event: KeyboardEvent) {
     if (event.key !== "Escape") return;
     query = "";
-    (event.currentTarget as HTMLInputElement).blur();
+    searchOpen = false;
   }
 
   function edit(event: MouseEvent, id: string) {
@@ -61,22 +71,46 @@
      have their own section. A closed agent's conversation is found by the search. -->
 <nav id="rail" aria-label="Agents in the open project">
   <div class="brand">odyn</div>
-  <button class="rall" aria-current={openId === null} onclick={onwall}>
-    <span>All agents</span><span>{agents.length}</span>
-  </button>
-  <input
-    class="rsearch"
-    type="search"
-    placeholder="Search agents and conversations"
-    aria-label="Search agents and saved conversations"
-    spellcheck="false"
-    bind:value={query}
-    onfocus={onsearch}
-    onkeydown={searchKey}
-  />
-  <button class="rnew" onclick={oncreate}>
-    <span aria-hidden="true">+</span>Start a new agent
-  </button>
+  <div class="rtools">
+    <button
+      class="rib"
+      aria-label="Search agents and saved conversations"
+      aria-expanded={searchOpen}
+      title="Search"
+      onclick={toggleSearch}
+    >
+      <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5 14 14" /></svg>
+    </button>
+    <button
+      class="rib rall"
+      aria-current={openId === null}
+      aria-label="All agents, {agents.length}"
+      title="All agents"
+      onclick={onwall}
+    >
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <rect x="2" y="2" width="5" height="5" /><rect x="9" y="2" width="5" height="5" />
+        <rect x="2" y="9" width="5" height="5" /><rect x="9" y="9" width="5" height="5" />
+      </svg>
+      <span>{agents.length}</span>
+    </button>
+    <button class="rib" aria-label="Start a new agent" title="Start a new agent" onclick={oncreate}>
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11" /></svg>
+    </button>
+  </div>
+  {#if searchOpen}
+    <input
+      bind:this={searchBox}
+      class="rsearch"
+      type="search"
+      placeholder="Search agents and conversations"
+      aria-label="Search agents and saved conversations"
+      spellcheck="false"
+      bind:value={query}
+      onfocus={onsearch}
+      onkeydown={searchKey}
+    />
+  {/if}
   <div class="rlist">
     {#each running as agent (agent.id)}
       {@render entry(agent)}
@@ -150,32 +184,40 @@
     font-weight: 700;
     letter-spacing: -0.02em;
   }
-  .rall {
+  .rtools {
     display: flex;
-    justify-content: space-between;
-    width: 100%;
-    padding: 7px 8px;
-    text-align: left;
+    gap: 4px;
   }
-  .rall:hover,
-  .rnew:hover,
+  .rib {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    min-width: 30px;
+    padding: 0 7px;
+    color: var(--dim);
+  }
+  .rib svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+  }
+  .rib:hover,
   .rs:hover {
     background: var(--surface);
   }
+  .rib:hover,
+  .rib[aria-expanded="true"],
   .rall[aria-current="true"] {
+    color: var(--ink);
+  }
+  .rall[aria-current="true"] {
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--line);
     font-weight: 600;
-  }
-  .rall[aria-current="true"] span:first-child::before {
-    content: "> ";
-  }
-  .rnew {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    padding: 7px 8px;
-    font-weight: 500;
-    text-align: left;
   }
   .rsearch {
     width: 100%;
