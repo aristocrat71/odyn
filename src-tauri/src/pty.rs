@@ -171,6 +171,14 @@ pub fn pty_send(registry: State<Registry>, id: SessionId, text: String) -> Resul
     with(&registry, id, |session| session.send_command(&text))
 }
 
+/// Gives text to the session as one paste, with no Enter.
+#[tauri::command]
+pub fn pty_paste(registry: State<Registry>, id: SessionId, text: String) -> Result<(), String> {
+    with(&registry, id, |session| {
+        session.write(&odyn_core::paste::paste_bytes(&text))
+    })
+}
+
 /// Types the paths of files that were dropped on the window.
 #[tauri::command]
 pub fn pty_drop(

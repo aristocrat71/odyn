@@ -2,6 +2,7 @@ mod attention;
 mod folder;
 mod hooks;
 mod hotkey;
+mod image;
 mod mic;
 mod notify;
 mod project;
@@ -52,6 +53,7 @@ pub fn run() {
             folder::pick_folder,
             hotkey::hotkey_info,
             hotkey::window_front,
+            image::image_save,
             mic::mic_start,
             mic::mic_stop,
             project::project_add,
@@ -65,6 +67,7 @@ pub fn run() {
             pty::pty_rename,
             pty::pty_write,
             pty::pty_send,
+            pty::pty_paste,
             pty::pty_drop,
             pty::pty_resize,
             pty::pty_stop,
