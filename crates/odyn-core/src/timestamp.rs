@@ -25,6 +25,12 @@ impl Timestamp {
     }
 }
 
+impl From<std::time::SystemTime> for Timestamp {
+    fn from(at: std::time::SystemTime) -> Self {
+        Self(OffsetDateTime::from(at).to_offset(UtcOffset::UTC))
+    }
+}
+
 impl FromStr for Timestamp {
     type Err = time::error::Parse;
 
