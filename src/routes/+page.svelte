@@ -100,11 +100,17 @@
   const editedProject = $derived(projects.find((project) => project.id === editing?.id));
   const editedAgent = $derived(agents.find((agent) => agent.id === editing?.id));
 
-  /** Opens a project on its wall, as in the mock. */
+  /** The agent that each project had open full screen when the owner left it. */
+  const openIn = new Map<string, string | null>();
+
+  /** Opens a project as the owner left it: on its wall, or on the agent it had open. */
   function show(id: string) {
     if (id === projectId) return;
+    if (projectId) openIn.set(projectId, openId);
     projectId = id;
-    openId = null;
+    const kept = openIn.get(id);
+    const there = agents.some((agent) => agent.id === kept && agent.project === id);
+    openId = kept && there ? kept : null;
     cycle = null;
   }
 
@@ -232,6 +238,7 @@
     }
     for (const agent of mine) live.delete(agent.id);
     agents = agents.filter((agent) => agent.project !== id);
+    openIn.delete(id);
     if (id === projectId) {
       projectId = store.neighbour(projects, id);
       openId = null;
