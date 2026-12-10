@@ -117,8 +117,9 @@ test("the branch, the model and the context use show under an agent, and no fold
   const details = { folder: "crates/odyn-core", branch: "day-0", model: "Opus 5.5", context: 41 };
   const want = { model: "Opus 5.5", context: "41% context", high: false };
   expect(detailed(details)).toEqual({ ...want, branch: "day-0", fullBranch: "day-0" });
-  const long = { ...details, branch: "feature/add-search-to-rail" };
-  expect(detailed(long)).toMatchObject({ branch: "feature/add-search…", fullBranch: long.branch });
+  const long = { ...details, branch: "main/feature/add-search-to-rail" };
+  const cut = "main/feature/add-search…";
+  expect(detailed(long)).toMatchObject({ branch: cut, fullBranch: long.branch });
   // Before the first answer there is no context use: the mock then shows 0.
   const fresh = detailed({ ...details, model: "Sonnet 5.5", context: null });
   expect(fresh).toMatchObject({ model: "Sonnet 5.5", context: "0% context" });
@@ -128,13 +129,13 @@ test("the branch, the model and the context use show under an agent, and no fold
   expect(detailed({ ...details, branch: null }).branch).toBeNull();
 });
 
-test("a long branch name keeps 3 words and 20 characters, and the tooltip has it whole", () => {
+test("a long branch name keeps 4 words and 28 characters, and the tooltip has it whole", () => {
   expect(shortBranch("main")).toBe("main");
-  expect(shortBranch("day-0")).toBe("day-0");
-  expect(shortBranch("fix/login-bug")).toBe("fix/login-bug");
-  expect(shortBranch("feature/add-search-to-rail")).toBe("feature/add-search…");
-  expect(shortBranch("mitul/some_very_long_name")).toBe("mitul/some_very…");
-  expect(shortBranch("averyveryverylongbranchname")).toBe("averyveryverylongbra…");
+  expect(shortBranch("main/new-ui")).toBe("main/new-ui");
+  expect(shortBranch("main/fix/login-bug")).toBe("main/fix/login-bug");
+  expect(shortBranch("main/feature/add-search-to-rail")).toBe("main/feature/add-search…");
+  expect(shortBranch("main/some_very_long_name")).toBe("main/some_very_long…");
+  expect(shortBranch("averyveryverylongbranchnameindeed")).toBe("averyveryverylongbranchnamei…");
 });
 
 test("the tooltip of a name is Claude Code's whole topic, when Odyn knows it", () => {
