@@ -75,6 +75,16 @@
     return term?.modes.applicationCursorKeysMode ?? false;
   }
 
+  /** The text inside Claude Code's own input box, or "" when the screen shows none. */
+  export function boxText() {
+    if (!term) return "";
+    const buffer = term.buffer.active;
+    const line = (row: number) => buffer.getLine(buffer.baseY + row)?.translateToString(true) ?? "";
+    const lines = Array.from({ length: term.rows }, (_, row) => line(row));
+    const box = inputBox(lines, term.cols);
+    return box ? lines.slice(box.from + 1, box.to).join("") : "";
+  }
+
   export function scrollToBottom() {
     term?.scrollToBottom();
   }

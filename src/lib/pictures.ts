@@ -8,7 +8,7 @@ export type Piece = { text: string } | { picture: string };
 
 const TAG = /\[image (\d+)\]/g;
 /** The tag that Claude Code shows for a picture it has taken. It may wrap inside the box. */
-const TAKEN = /\[Image ?#\d+\]/g;
+const TAKEN = /\[Image\s*#\d+\]/g;
 const THUMB_HEIGHT = 128;
 
 export const tag = (n: number) => `[image ${n}]`;
@@ -58,4 +58,33 @@ export async function thumbnail(image: Blob): Promise<string> {
   bitmap.close();
   const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done));
   return blob ? URL.createObjectURL(blob) : "";
+}
+
+const WAIT_MS = 3000;
+const STEP_MS = 50;
+
+type Target = {
+  paste(text: string): Promise<void> | void;
+  send(text: string): void;
+  write(keys: string): void;
+};
+
+/** Sends the pieces in order, and Enter after the last. Claude Code takes a picture a moment
+ * after its path comes, so each one waits until the box shows it, or for 3 seconds. */
+export async function send(to: Target, parts: Piece[], box: () => string, step = STEP_MS) {
+  for (const [at, part] of parts.entries()) {
+    const last = at === parts.length - 1;
+    if ("text" in part) {
+      if (last) to.send(part.text);
+      else await to.paste(part.text);
+      continue;
+    }
+    const before = taken(box());
+    await to.paste(part.picture);
+    for (let waited = 0; waited < WAIT_MS && taken(box()) <= before; waited += step) {
+      await new Promise((done) => setTimeout(done, step));
+    }
+    // Not an empty paste: Claude Code reads that as a paste of the clipboard's picture.
+    if (last) to.write("\r");
+  }
 }

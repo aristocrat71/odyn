@@ -23,6 +23,8 @@ export type Session = {
   write(data: string): void;
   /** Sends a talk bar command: one bracketed paste, then Enter. */
   send(text: string): void;
+  /** Gives text as one paste, with no Enter. Settles once the session has it. */
+  paste(text: string): Promise<void>;
   /** Types the paths of dropped files, with no Enter. */
   drop(paths: string[]): void;
   resize(cols: number, rows: number): void;
@@ -59,6 +61,7 @@ async function start(command: string, args: object, onOutput: OnOutput, onExit: 
     info,
     write: (data) => call("pty_write", { id, data }),
     send: (text) => call("pty_send", { id, text }),
+    paste: (text) => invoke<void>("pty_paste", { id, text }).catch((e) => console.warn(e)),
     drop: (paths) => call("pty_drop", { id, paths }),
     resize: (cols, rows) => call("pty_resize", { id, cols, rows }),
   };
