@@ -1,0 +1,11 @@
+[package]
+name = "odyn-speech"
+version = "0.1.0"
+description = "The speech engine of Odyn: transcribe.cpp behind the trait from odyn-core"
+authors = ["Mitul"]
+edition = "2024"
+
+[dependencies]
+odyn-core = { path = "../odyn-core" }
+# 0.5.1 is the newest release that is more than 7 days old. It builds the C++ library with CMake.
+transcribe-cpp = "=0.5.1"

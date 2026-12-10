@@ -1,0 +1,135 @@
+<script lang="ts">
+  import type { Snippet } from "svelte";
+  import AgentMeta from "$lib/AgentMeta.svelte";
+  import { fullName, glyph, startLabel, statusLabel, type Agent } from "$lib/agents";
+  import { view, type View } from "$lib/wall";
+
+  type Props = {
+    /** The agents of every project. Each keeps its terminal, also while it does not show. */
+    agents: Agent[];
+    projectId: string | null;
+    /** The agent that shows large, alone and with no frame. Null shows the tiles. */
+    openId: string | null;
+    onopen: (id: string) => void;
+    /** The owner asks to resume a stopped agent, or to start it again. */
+    onstart: (agent: Agent) => void;
+    /** The agent's terminal. It stays the same one in a tile and large. */
+    terminal: Snippet<[Agent, View]>;
+    /** What shows when the project has no agent. */
+    empty: Snippet;
+  };
+  let { agents, projectId, openId, onopen, onstart, terminal, empty }: Props = $props();
+
+  let grid: HTMLDivElement;
+  let last: string | null = null;
+
+  function start(event: MouseEvent, agent: Agent) {
+    event.stopPropagation();
+    onstart(agent);
+  }
+
+  // Back from an agent: the wall shows that agent's tile again, also far down a long wall.
+  $effect(() => {
+    if (openId) return void (last = openId);
+    const tile = [...grid.children].find((tile) => (tile as HTMLElement).dataset.id === last);
+    tile?.scrollIntoView({ block: "nearest" });
+    last = null;
+  });
+</script>
+
+<!-- The wall of the mock. An open agent is its own tile, made as large as the main area. -->
+<div class="grid" class:staged={openId !== null} bind:this={grid}>
+  {#each agents as agent (agent.id)}
+    {@const name = agent.name}
+    {@const shown = view(agent, projectId, openId)}
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+    <article
+      class="tile {glyph(agent)}"
+      class:large={shown === "large"}
+      hidden={shown === "hidden"}
+      data-id={agent.id}
+      aria-label="Agent {name}"
+      onclick={() => shown === "tile" && onopen(agent.id)}
+    >
+      {#if shown !== "large"}
+        <header>
+          <button class="tnm" title={fullName(agent)}>{name}</button>
+          <span class="tst">
+            <span class="st {glyph(agent)}" aria-hidden="true"></span>{statusLabel(agent)}
+          </span>
+          {#if agent.status !== "running"}
+            <button class="btn" onclick={(event) => start(event, agent)}>{startLabel(agent)}</button>
+          {/if}
+          <AgentMeta {agent} />
+        </header>
+      {/if}
+      {@render terminal(agent, shown)}
+    </article>
+  {/each}
+</div>
+{#if openId === null && !agents.some((agent) => agent.project === projectId)}
+  {@render empty()}
+{/if}
+
+<style>
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 12px;
+  }
+  .grid.staged {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+  .tile {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    height: 262px;
+    overflow: hidden;
+    background: var(--well);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .tile[hidden] {
+    display: none;
+  }
+  .tile.large {
+    flex: 1;
+    height: auto;
+    border: 0;
+    border-radius: 0;
+    cursor: auto;
+  }
+  .tile:hover {
+    border-color: var(--dim);
+  }
+  .tile.waiting {
+    border-color: var(--wait);
+  }
+  .waiting > header {
+    background: color-mix(in srgb, var(--wait) 14%, var(--surface));
+  }
+  .waiting .tst {
+    color: var(--wait);
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    padding: 5px 6px 5px 12px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+  }
+  header :global(.meta) {
+    flex-basis: 100%;
+    margin: -3px 0 2px;
+  }
+  /* The mock shows the text of a stopped tile in the dim colour. */
+  .tile.stopped:not(.large) :global(.term) {
+    opacity: 0.6;
+  }
+</style>

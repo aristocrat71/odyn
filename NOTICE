@@ -1,0 +1,28 @@
+Odyn: notices for work by others
+
+Speech models. They are not in this repository and not in the Odyn bundle.
+scripts/fetch-model.sh downloads them, and keeps each model's own LICENSE and NOTICE
+file next to it in Odyn's models folder.
+
+Parakeet TDT 0.6B v3
+  By NVIDIA. https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
+  Licence: Creative Commons Attribution 4.0 International (CC-BY-4.0).
+  https://creativecommons.org/licenses/by/4.0/
+  Changes: Odyn uses parakeet-tdt-0.6b-v3-Q8_0.gguf from
+  https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf. handy-computer
+  converted NVIDIA's weights to GGUF for transcribe.cpp and stored them at 8-bit
+  precision. The weights were not trained again. NVIDIA does not endorse Odyn.
+  The model comes with no warranty, as the licence says.
+
+Moonshine v2 Medium (moonshine-streaming-medium)
+  By Useful Sensors (Moonshine AI). https://huggingface.co/UsefulSensors/moonshine-streaming-medium
+  Licence: MIT.
+  Changes: Odyn uses moonshine-streaming-medium-Q8_0.gguf from
+  https://huggingface.co/handy-computer/moonshine-streaming-medium-gguf, converted to
+  GGUF by handy-computer and stored at 8-bit precision.
+
+Speech runtime
+
+transcribe.cpp
+  By handy-computer. https://github.com/handy-computer/transcribe.cpp
+  Licence: MIT. Built into Odyn through the Rust crate transcribe-cpp.

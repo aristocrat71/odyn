@@ -1,0 +1,44 @@
+//! Tauri commands for the projects. The projects and their rules are in `odyn-core`.
+
+use std::path::Path;
+
+use odyn_core::{Project, ProjectId, Registry};
+use tauri::State;
+
+/// Adds `folder` as a project. A folder that is already a project gives that project.
+#[tauri::command]
+pub fn project_add(registry: State<Registry>, folder: String) -> Result<Project, String> {
+    let folder = Path::new(&folder);
+    if !folder.is_dir() {
+        return Err(format!("The folder {} does not exist.", folder.display()));
+    }
+    Ok(registry.add_project(folder))
+}
+
+/// The projects, in the order of their tabs.
+#[tauri::command]
+pub fn project_list(registry: State<Registry>) -> Vec<Project> {
+    registry.projects()
+}
+
+/// Renames a project. An error is a sentence for the owner.
+#[tauri::command]
+pub fn project_rename(
+    registry: State<Registry>,
+    id: ProjectId,
+    name: String,
+) -> Result<Project, String> {
+    let renamed = registry.rename_project(id, &name);
+    renamed.map_err(|refused| refused.to_string())
+}
+
+/// Removes a project. With sessions in it, this fails unless `close_sessions` is set.
+#[tauri::command]
+pub fn project_remove(
+    registry: State<Registry>,
+    id: ProjectId,
+    close_sessions: bool,
+) -> Result<(), String> {
+    let removed = registry.remove_project(id, close_sessions);
+    removed.map(drop).map_err(|refused| refused.to_string())
+}

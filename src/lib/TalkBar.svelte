@@ -1,0 +1,410 @@
+<script lang="ts">
+  import { tick } from "svelte";
+  import type { Named } from "$lib/route";
+  import { hear as heardInto, plan, type Act, type Around } from "$lib/talk";
+  import { isImagePaste, routeKey } from "$lib/terminal/keys";
+  import * as pictureFiles from "$lib/pictures";
+  import { kept, nextNumber, pieces, tag, thumbnail, type Piece, type Picture } from "$lib/pictures";
+  import type { OdynAction, Platform } from "$lib/terminal/keys";
+
+  type Props = {
+    platform: Platform;
+    /** The agents of the open project. A command can name one of them. */
+    agents: Named[];
+    /** The projects and the open agent. A command for Odyn can name them. */
+    around: Around;
+    /** The owner pressed Enter on a command for Odyn itself. */
+    ondo: (act: Act) => void;
+    /** The owner pressed Enter: send the command, with its pictures. `id` null: to the open agent. */
+    onsend: (parts: Piece[], id: string | null) => void;
+    /** A key that goes to the session even from here, as bytes. */
+    onkey: (bytes: string) => void;
+    /** A shortcut of Odyn that also works from here, such as ⌃Tab. */
+    onodyn: (action: OdynAction) => void;
+    /** The open program's cursor key mode, for the arrows that go to it from an empty bar. */
+    appCursor: () => boolean;
+    /** True while the microphone records. */
+    live: boolean;
+    /** True while a recording becomes text, when that takes time to notice. */
+    busy: boolean;
+    /** The talk button is pressed, or let go. */
+    ontalk: (on: boolean) => void;
+  };
+  let {
+    platform,
+    agents,
+    around,
+    ondo,
+    onsend,
+    onkey,
+    onodyn,
+    appCursor,
+    live,
+    busy,
+    ontalk,
+  }: Props = $props();
+
+  let text = $state("");
+  /** The last transcript, to know whether the owner has changed it. */
+  let heard: string | null = null;
+  let input: HTMLTextAreaElement;
+  /** True after the owner chose the open agent for a text that names another one. */
+  let direct = $state(false);
+  const next = $derived(plan({ text, heard: null }, agents, direct, around));
+  let pictures = $state<Picture[]>([]);
+  let pictureProblem = $state<string | null>(null);
+  // A picture goes when its tag leaves the text, and its thumbnail leaves memory.
+  $effect(() => {
+    const left = kept(text, pictures);
+    if (left.length === pictures.length) return;
+    for (const picture of pictures) if (!left.includes(picture)) URL.revokeObjectURL(picture.url);
+    pictures = left;
+  });
+  // That choice is for one text only.
+  $effect(() => {
+    if (!text.trim()) direct = false;
+  });
+
+  export function focus() {
+    input.focus();
+  }
+
+  /** Shows a transcript in the bar, ready to edit. Only the owner's Enter sends it. */
+  export async function hear(transcript: string) {
+    ({ text, heard } = heardInto({ text, heard }, transcript));
+    direct = false;
+    // The field is hidden while Odyn listens, and takes the cursor only when it shows.
+    await tick();
+    input.focus();
+    input.setSelectionRange(text.length, text.length);
+  }
+
+  // The field grows with its text. The style sheet stops it at eight lines.
+  $effect(() => {
+    void text;
+    input.style.height = "auto";
+    // A hidden bar measures as nothing. Its one row then keeps the right height.
+    if (input.scrollHeight) input.style.height = `${input.scrollHeight}px`;
+  });
+
+  function onkeydown(event: KeyboardEvent) {
+    const hasSelection = input.selectionStart !== input.selectionEnd;
+    const place = { at: "talk" as const, hasSelection, empty: !text, appCursor: appCursor() };
+    const action = routeKey(event, platform, place);
+    if (action === null) return;
+    event.preventDefault();
+    if (typeof action === "object" && "odyn" in action) {
+      onodyn(action.odyn);
+    } else if (action === "submit") {
+      if (next.act === undefined && !next.send) return;
+      if (next.act !== undefined) ondo(next.act);
+      else if (next.send) onsend(pieces(next.send.text, pictures), next.send.id);
+      text = "";
+    } else if (action === "clear") {
+      text = "";
+      input.blur();
+    } else if (typeof action === "object") {
+      onkey(action.send);
+    }
+  }
+
+  // A text field cannot hold a picture. It goes to a file, and its tag into the text.
+  async function onpaste(event: ClipboardEvent) {
+    const items = [...(event.clipboardData?.items ?? [])];
+    if (!isImagePaste(items)) return;
+    event.preventDefault();
+    pictureProblem = null;
+    const images = items.filter((item) => item.kind === "file").map((item) => item.getAsFile());
+    for (const image of images) if (image?.type.startsWith("image/")) await addPicture(image);
+  }
+
+  async function addPicture(image: File) {
+    try {
+      const [path, url] = await Promise.all([pictureFiles.save(image), thumbnail(image)]);
+      const n = nextNumber(pictures);
+      pictures = [...pictures, { n, path, url }];
+      insert(tag(n));
+    } catch (error) {
+      pictureProblem = String(error);
+    }
+  }
+
+  /** Puts words at the cursor, with a space on each side. */
+  function insert(words: string) {
+    const before = text.slice(0, input.selectionStart);
+    const space = before && !/\s$/.test(before) ? " " : "";
+    const at = before.length + space.length + words.length + 1;
+    text = `${before}${space}${words} ${text.slice(input.selectionEnd)}`;
+    void tick().then(() => input.setSelectionRange(at, at));
+  }
+
+  function removePicture(n: number) {
+    text = text.includes(`${tag(n)} `) ? text.replace(`${tag(n)} `, "") : text.replace(tag(n), "");
+    input.focus();
+  }
+</script>
+
+<!-- The talk bar of the mock. While the microphone records, it shows the mock's live state. -->
+<div id="talk" class:live class:busy={busy && !live}>
+  {#if pictures.length || pictureProblem}
+    <div class="pics">
+      {#each pictures as picture (picture.n)}
+        <figure>
+          <img src={picture.url} alt={tag(picture.n)} />
+          <button
+            type="button"
+            tabindex="-1"
+            aria-label="Remove {tag(picture.n)}"
+            onclick={() => removePicture(picture.n)}>×</button
+          >
+          <figcaption>{tag(picture.n)}</figcaption>
+        </figure>
+      {/each}
+      {#if pictureProblem}<span class="problem">{pictureProblem}</span>{/if}
+    </div>
+  {/if}
+  {#if next.to}
+    <!-- The "To" label of the mock's style sheet, also for what Odyn does itself. A press
+         gives the text to the open agent. -->
+    <button
+      id="to"
+      type="button"
+      tabindex="-1"
+      class:held={next.held}
+      title="Send it to the open agent instead"
+      onclick={() => ((direct = true), input.focus())}
+    >
+      <span class="lbl">{next.odyn ? "Odyn" : "To"}</span><b>{next.to}</b>
+    </button>
+  {/if}
+  <textarea
+    id="cmd"
+    rows="1"
+    autocomplete="off"
+    spellcheck="false"
+    aria-label="Command for the open agent"
+    placeholder="Hold Space and talk, or type."
+    bind:this={input}
+    bind:value={text}
+    {onkeydown}
+    {onpaste}
+  ></textarea>
+  <div id="wave" aria-hidden="true">
+    <span class="bars"><i></i><i></i><i></i><i></i><i></i></span>
+    <span>{live ? "Listening. Release to finish." : "Transcribing."}</span>
+  </div>
+  <span id="hint" class:held={next.held}>{next.hint}</span>
+  <button
+    id="mic"
+    type="button"
+    tabindex="-1"
+    aria-label="Hold to talk"
+    onmousedown={(event) => event.preventDefault()}
+    onpointerdown={() => ontalk(true)}
+    onpointerup={() => ontalk(false)}
+    onpointerleave={() => ontalk(false)}
+  >
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <rect x="6" y="1.5" width="4" height="8" rx="2" />
+      <path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5" />
+    </svg>
+    <span>Hold to talk</span>
+  </button>
+</div>
+
+<style>
+  /* One line of text gives the mock's bar: 48px high, with everything centred. */
+  #talk {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+    min-height: 48px;
+    padding: 0 6px 0 16px;
+    background: var(--well);
+    border: 1px solid var(--line);
+    border-radius: 24px;
+  }
+  /* Pasted pictures sit above the text, each with its tag under it. */
+  .pics {
+    flex-basis: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+    padding: 12px 0 2px;
+  }
+  .pics figure {
+    position: relative;
+    margin: 0;
+  }
+  .pics img {
+    display: block;
+    height: 64px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+  .pics figcaption {
+    margin-top: 4px;
+    color: var(--dim);
+    font-size: 12px;
+    text-align: center;
+  }
+  .pics button {
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    width: 18px;
+    height: 18px;
+    border-radius: 9px;
+    background: var(--ink);
+    color: var(--bg);
+    font-size: 12px;
+    line-height: 18px;
+  }
+  .pics .problem {
+    color: var(--wait);
+    font-size: 12px;
+  }
+  #talk:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+  #talk.live {
+    border-color: var(--live);
+    box-shadow: 0 0 0 1px var(--live);
+  }
+  #wave {
+    display: none;
+    flex: 1;
+    align-items: center;
+    gap: 10px;
+    min-height: 46px;
+    color: var(--live);
+  }
+  .live #wave,
+  .busy #wave {
+    display: flex;
+  }
+  /* Not in the mock: its live state without the red, while the model works. */
+  .busy #wave {
+    color: var(--dim);
+  }
+  .busy .bars i {
+    background: var(--dim);
+  }
+  .live #cmd,
+  .live #hint,
+  .live #to,
+  .busy #cmd,
+  .busy #hint,
+  .busy #to {
+    display: none;
+  }
+  #to {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 46px;
+    white-space: nowrap;
+  }
+  #to .lbl {
+    color: var(--dim);
+    font-size: 12px;
+  }
+  #to b {
+    font-size: 16px;
+    font-weight: 700;
+  }
+  .held b,
+  #hint.held {
+    color: var(--wait);
+  }
+  .bars {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    height: 18px;
+  }
+  .bars i {
+    width: 3px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--live);
+    animation: bar 0.6s ease-in-out infinite alternate;
+  }
+  .bars i:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+  .bars i:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+  .bars i:nth-child(4) {
+    animation-delay: 0.1s;
+  }
+  .bars i:nth-child(5) {
+    animation-delay: 0.25s;
+  }
+  @keyframes bar {
+    to {
+      height: 18px;
+    }
+  }
+  #cmd {
+    flex: 1;
+    min-width: 0;
+    max-height: 193px;
+    padding: 12.5px 0;
+    border: 0;
+    outline: 0;
+    background: none;
+    resize: none;
+    color: inherit;
+    font: inherit;
+    font-size: 14px;
+    line-height: 21px;
+  }
+  #cmd::placeholder {
+    color: var(--dim);
+  }
+  #hint {
+    flex: none;
+    color: var(--dim);
+    font-size: 12px;
+    line-height: 46px;
+    white-space: nowrap;
+  }
+  #mic {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    margin-bottom: 5px;
+    padding: 0 14px;
+    border-radius: 18px;
+    background: var(--ink);
+    color: var(--bg);
+    font-weight: 600;
+  }
+  .live #mic {
+    background: var(--live);
+    color: #fff;
+  }
+  #mic svg {
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  @media (max-width: 760px) {
+    #hint,
+    #mic span {
+      display: none;
+    }
+  }
+</style>
