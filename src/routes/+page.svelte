@@ -474,6 +474,22 @@
     else unheard = to.say;
   }
 
+  /** Puts the keys in the talk bar, unless the owner types in another field or a panel. */
+  function focusTalk() {
+    if (editing || panel || document.activeElement instanceof HTMLInputElement) return;
+    void tick().then(() => talk?.focus());
+  }
+
+  // The talk bar takes the keys when an agent opens large, and when the open agent stops working.
+  let focusedFor: string | null = null;
+  let wasWorking = false;
+  $effect(() => {
+    const working = !!open && glyph(open) === "working";
+    if (openId && (openId !== focusedFor || (wasWorking && !working))) focusTalk();
+    focusedFor = openId;
+    wasWorking = working;
+  });
+
   // The recording ends when its agent stops or leaves the screen.
   $effect(() => {
     if (!running) listen(false);
