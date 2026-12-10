@@ -67,14 +67,14 @@ fn a_closed_session_with_a_conversation_is_kept_and_one_without_is_not() {
         assert!(registry.close(id));
     }
     assert!(registry.list().is_empty());
-    assert_eq!(closed_names(&registry), ["cedar", "ash"]);
+    assert_eq!(closed_names(&registry), ["Untitled 3", "Untitled"]);
     assert_eq!(registry.closed()[1].id, ash.id);
 
     // A closed session keeps its name. The name of the session without a conversation is free.
-    assert_eq!(start(&registry, "/tmp", None).name, "birch");
+    assert_eq!(start(&registry, "/tmp", None).name, "Untitled 2");
     let elm = start(&registry, "/tmp", None);
-    assert_eq!(elm.name, "elm");
-    assert!(registry.rename_session(elm.id, "ash").is_err());
+    assert_eq!(elm.name, "Untitled 4");
+    assert!(registry.rename_session(elm.id, "Untitled").is_err());
     // After a restart of the app, the closed sessions are still there, and nothing runs.
     assert_eq!(file.open().closed(), registry.closed());
 }
@@ -91,7 +91,7 @@ fn a_reopened_session_is_listed_again_stopped_with_its_conversation() {
     let registry = file.open();
     let back = registry.reopen(ash.id).unwrap();
     assert_eq!((back.state, back.resumable), (RunState::Stopped, true));
-    assert_eq!((back.id, back.name.as_str()), (ash.id, "ash"));
+    assert_eq!((back.id, back.name.as_str()), (ash.id, "Untitled"));
     assert_eq!(back.created_at, ash.created_at);
     let conversation = registry.reported(ash.id).unwrap().agent_session_id;
     assert_eq!(conversation.as_deref(), Some("5f1c"));

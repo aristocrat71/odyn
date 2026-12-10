@@ -234,7 +234,7 @@ fn a_stopped_session_starts_again_and_the_old_exit_does_not_end_it() {
 
     first.exit.recv_timeout(TIMEOUT).unwrap();
     assert_eq!(registry.info(first.id).unwrap().state, RunState::Running);
-    assert_eq!(name(&registry, first.id), "ash");
+    assert_eq!(name(&registry, first.id), "Untitled");
 }
 
 #[test]
@@ -254,10 +254,10 @@ fn sessions_get_tree_names_that_are_unique_in_their_project() {
     let second = create_in(&registry, "/tmp", WAITS);
     let elsewhere = create_in(&registry, "/usr", WAITS);
 
-    // The second session would be "ash" too, so it gets the next name.
-    assert_eq!(name(&registry, first.id), "ash");
-    assert_eq!(name(&registry, second.id), "birch");
-    assert_eq!(name(&registry, elsewhere.id), "ash");
+    // The second session would be "Untitled" too, so it gets a number.
+    assert_eq!(name(&registry, first.id), "Untitled");
+    assert_eq!(name(&registry, second.id), "Untitled 2");
+    assert_eq!(name(&registry, elsewhere.id), "Untitled");
     let infos = registry.list();
     assert_eq!(infos[0].project, infos[1].project);
     assert_ne!(infos[0].project, infos[2].project);
@@ -266,7 +266,7 @@ fn sessions_get_tree_names_that_are_unique_in_their_project() {
     // A closed session frees its name.
     registry.close(first.id);
     let third = create_in(&registry, "/tmp", WAITS);
-    assert_eq!(name(&registry, third.id), "ash");
+    assert_eq!(name(&registry, third.id), "Untitled");
 }
 
 #[test]
@@ -280,7 +280,17 @@ fn sessions_that_start_at_the_same_moment_get_different_names() {
     });
     let mut names: Vec<String> = registry.list().into_iter().map(|info| info.name).collect();
     names.sort();
-    assert_eq!(names, ["ash", "birch", "cedar", "elm", "fir", "oak"]);
+    assert_eq!(
+        names,
+        [
+            "Untitled",
+            "Untitled 2",
+            "Untitled 3",
+            "Untitled 4",
+            "Untitled 5",
+            "Untitled 6"
+        ]
+    );
 }
 
 #[test]
@@ -297,15 +307,15 @@ fn a_session_is_renamed_unless_its_project_has_the_name() {
     assert_eq!(registry.rename_session(second.id, "API SERVER"), Err(taken));
     let bad = Refused::Name(NameError::Forbidden('/'));
     assert_eq!(registry.rename_session(second.id, "a/b"), Err(bad));
-    assert_eq!(name(&registry, second.id), "birch");
+    assert_eq!(name(&registry, second.id), "Untitled 2");
 
     // Its own name in another case, and a name of another project, are free.
     assert!(registry.rename_session(first.id, "API server").is_ok());
     assert!(registry.rename_session(elsewhere.id, "api server").is_ok());
     // A new session does not take a name that the owner gave.
-    registry.rename_session(second.id, "Ash").unwrap();
+    registry.rename_session(second.id, "Untitled").unwrap();
     let third = create_in(&registry, "/tmp", WAITS);
-    assert_eq!(name(&registry, third.id), "birch");
+    assert_eq!(name(&registry, third.id), "Untitled 2");
     let unknown = registry.rename_session(SessionId::generate(), "x");
     assert_eq!(unknown, Err(Refused::NoSuchSession));
 }

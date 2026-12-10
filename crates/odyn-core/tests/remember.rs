@@ -71,8 +71,8 @@ fn projects_and_sessions_are_there_after_a_restart_and_the_sessions_are_stopped(
     assert_eq!(again.list(), stopped(sessions));
     assert!(again.get(ash.id).is_none());
     // A stopped session keeps its name: the next one in the project gets another.
-    assert_eq!(start(&again, "/tmp").name, "ash");
-    assert_eq!(start(&again, "/tmp").name, "cedar");
+    assert_eq!(start(&again, "/tmp").name, "Untitled");
+    assert_eq!(start(&again, "/tmp").name, "Untitled 3");
 }
 
 #[test]

@@ -7,7 +7,11 @@ use std::path::Path;
 /// The longest name, in characters.
 pub const MAX_CHARS: usize = 24;
 
-/// The names that new sessions get, in this order. Tree names are easy to tell apart when spoken.
+/// The name of a new session, until Claude Code gives its conversation a title.
+pub const UNTITLED: &str = "Untitled";
+
+/// The names that older versions of Odyn gave new sessions. Saved sessions can still have
+/// them, so the talk bar knows how they sound.
 pub const TREE_NAMES: [&str; 14] = [
     "ash", "birch", "cedar", "elm", "fir", "oak", "pine", "hazel", "rowan", "yew", "alder",
     "larch", "maple", "willow",
@@ -75,12 +79,10 @@ fn is_taken(name: &str, taken: &[&str]) -> bool {
     taken.iter().any(|other| same(other, name))
 }
 
-/// The name of a new session: the first tree name that is free in its project.
-/// When every tree name is in use, the name is "agent" with a number.
+/// The name of a new session: "Untitled", or with the first free number, "Untitled 2".
 pub fn for_session(taken: &[&str]) -> String {
-    let trees = TREE_NAMES.iter().map(|name| name.to_string());
-    let numbered = (taken.len() + 1..).map(|n| format!("agent{n}"));
-    let mut names = trees.chain(numbered);
+    let numbered = (2..).map(|n| format!("{UNTITLED} {n}"));
+    let mut names = std::iter::once(UNTITLED.to_owned()).chain(numbered);
     names.find(|name| !is_taken(name, taken)).expect("endless")
 }
 
@@ -106,33 +108,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn two_new_sessions_get_different_tree_names() {
-        assert_eq!(for_session(&[]), "ash");
-        // The second session would also be "ash", so it gets the next free name.
-        assert_eq!(for_session(&["ash"]), "birch");
-        assert_eq!(for_session(&["ASH", "Birch"]), "cedar");
-        assert_eq!(for_session(&["ash", "cedar"]), "birch");
-        assert_eq!(for_session(&["api server"]), "ash");
-    }
-
-    #[test]
-    fn a_session_gets_a_numbered_name_when_the_tree_names_run_out() {
-        let mut taken: Vec<String> = TREE_NAMES.iter().map(|name| name.to_string()).collect();
-        for want in ["agent15", "agent16"] {
-            let refs: Vec<&str> = taken.iter().map(String::as_str).collect();
-            let name = for_session(&refs);
-            assert_eq!(name, want);
-            taken.push(name);
-        }
-        // A number that the owner already used is skipped.
-        taken.push("Agent18".into());
-        let refs: Vec<&str> = taken.iter().map(String::as_str).collect();
-        assert_eq!(for_session(&refs), "agent19");
-        assert!(
-            TREE_NAMES
-                .iter()
-                .all(|name| clean(name).as_deref() == Ok(*name))
-        );
+    fn a_new_session_is_untitled_with_the_first_free_number() {
+        assert_eq!(for_session(&[]), "Untitled");
+        assert_eq!(for_session(&["untitled"]), "Untitled 2");
+        assert_eq!(for_session(&["Untitled", "Untitled 3"]), "Untitled 2");
+        assert_eq!(for_session(&["Untitled", "Untitled 2"]), "Untitled 3");
+        assert_eq!(for_session(&["ash", "Fix login bug"]), "Untitled");
+        assert!(clean(UNTITLED).as_deref() == Ok(UNTITLED));
     }
 
     #[test]
