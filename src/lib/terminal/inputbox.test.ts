@@ -1,0 +1,51 @@
+// @ts-expect-error bun has the test runner built in, and its types are not installed
+import { expect, test } from "bun:test";
+import { inputBox } from "./inputbox";
+
+const COLS = 100;
+const RULE = "─".repeat(COLS);
+// The first screen of Claude Code 2.1.341 in a terminal of 100 columns.
+const START = [
+  " ▐▛███▛█   Claude Code v2.1.341",
+  "▝▜█████▛▘  Opus 5.5 with high effort · Claude Max",
+  "  ▝▝ ▝▝    ~/Projects/odyn",
+  "",
+  "",
+  RULE,
+  '❯ Try "how does brain.rs work?"',
+  RULE,
+  "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents",
+  "╭─  ~/Projects/odyn   day-0  Opus 5.5",
+  "",
+];
+
+test("finds the box of Claude Code's first screen, and leaves the lines under it", () => {
+  expect(inputBox(START, COLS)).toEqual({ from: 5, to: 7 });
+});
+
+test("a long command fills more lines of the box", () => {
+  const lines = ["● Done.", "", RULE, "❯ first line of a long", "  command that wraps", RULE, ""];
+  expect(inputBox(lines, COLS)).toEqual({ from: 2, to: 5 });
+});
+
+test("shell mode has its own prompt", () => {
+  expect(inputBox([RULE, "! ls -la", RULE], COLS)).toEqual({ from: 0, to: 2 });
+});
+
+test("a question of Claude Code is not the input box", () => {
+  const ask = [RULE, " Bash command", "   rm -rf build", " Do you want to proceed?"];
+  expect(inputBox([...ask, " ❯ 1. Yes", "   2. No", RULE], COLS)).toBeNull();
+  // A choice right under a rule still needs the closing rule.
+  expect(inputBox([RULE, "❯ 1. Yes", "  2. No", "", "Esc to cancel"], COLS)).toBeNull();
+});
+
+test("a short rule in the output is not the box", () => {
+  const short = "─".repeat(40);
+  expect(inputBox([short, "❯ hello", short], COLS)).toBeNull();
+  expect(inputBox(["", "no box here", ""], COLS)).toBeNull();
+});
+
+test("with two boxes on the screen, the lower one is the live one", () => {
+  const lines = [RULE, "❯ old", RULE, "output", RULE, "❯ ", RULE];
+  expect(inputBox(lines, COLS)).toEqual({ from: 4, to: 6 });
+});
