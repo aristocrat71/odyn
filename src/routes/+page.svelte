@@ -142,7 +142,6 @@
 
   function odyn(action: OdynAction) {
     if (action === "new-agent") return void newAgent();
-    if (action === "open-new-agent") return void newAgent(true);
     if (action === "add-project") return void addProject();
     if (action === "close-agent") return open && close(open.id);
     if (action === "next-waiting") return openNextWaiting();
@@ -221,12 +220,12 @@
   }
 
   // With no project yet, "Start a new agent" asks for the project's folder first.
-  // `large`: the new agent opens full screen, as with ⌘T.
-  async function newAgent(large = false) {
-    if (projectId || (await addProject())) await create(projectId!, large);
+  async function newAgent() {
+    if (projectId || (await addProject())) await create(projectId!);
   }
 
-  async function create(inProject: string, large = false) {
+  /** Starts an agent. In the project on screen it opens full screen at once. */
+  async function create(inProject: string) {
     problem = null;
     const queue: Uint8Array[] = [];
     let id = "";
@@ -234,13 +233,12 @@
     const onOutput = (bytes: Uint8Array) => (id ? write(id, bytes) : queue.push(bytes));
     const onExit = (ended: pty.Ended) => (id ? exited(id, ended, true) : (early = ended));
     try {
-      large ||= openId !== null && inProject === projectId;
+      const large = inProject === projectId;
       const session = await pty.startClaude(inProject, startSize(large), onOutput, onExit);
       id = session.info.id;
       live.set(id, { session, ready: false, queue });
       agents.push(agentOf(session.info));
-      // As in the mock: a new agent shows large only when another one is open large.
-      if (large && inProject === projectId) openAgent(id);
+      if (large) openAgent(id);
       if (early) exited(id, early, true);
     } catch (error) {
       fail(String(error), inProject);

@@ -117,8 +117,8 @@ test("Odyn's keys give their actions", () => {
   expect(odynKey(key("w", "KeyW", alt), "windows", "pane")).toBe("close-agent");
   expect(odynKey(key("j", "KeyJ", { metaKey: true }), "mac", "talk")).toBe("next-waiting");
   expect(odynKey(key("j", "KeyJ", ctrl), "linux", "wall")).toBe("next-waiting");
-  expect(odynKey(key("t", "KeyT", { metaKey: true }), "mac", "pane")).toBe("open-new-agent");
-  expect(odynKey(key("t", "KeyT", ctrl), "windows", "talk")).toBe("open-new-agent");
+  expect(odynKey(key("t", "KeyT", { metaKey: true }), "mac", "pane")).toBe("new-agent");
+  expect(odynKey(key("t", "KeyT", ctrl), "windows", "talk")).toBe("new-agent");
   expect(odynKey(key("o", "KeyO", { metaKey: true }), "mac", "wall")).toBe("add-project");
   expect(odynKey(key("o", "KeyO", ctrl), "linux", "pane")).toBe("add-project");
   expect(odynKey(key("t", "KeyT", ctrl), "mac", "pane")).toBeNull();

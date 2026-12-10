@@ -15,7 +15,6 @@ export type OdynAction =
   | { project: number }
   | { cycle: 1 | -1 }
   | "new-agent"
-  | "open-new-agent"
   | "add-project"
   | "close-agent"
   | "next-waiting";
@@ -128,7 +127,7 @@ export function odynKey(e: CodedKey, platform: Platform, at: Place["at"]): OdynA
   const main = platform === "mac" ? meta && !ctrl : ctrl && !meta;
   if (digit && main && !alt && !shift) return { project: Number(digit[1]) - 1 };
   if (main && !alt && !shift && isLetter(e, "j")) return "next-waiting";
-  if (main && !alt && !shift && isLetter(e, "t")) return "open-new-agent";
+  if (main && !alt && !shift && isLetter(e, "t")) return "new-agent";
   if (main && !alt && !shift && isLetter(e, "o")) return "add-project";
   // In the talk bar Alt types signs. AltGr reports Ctrl with Alt, so it is not a shortcut.
   if (at === "talk" || !alt || ctrl || meta || shift) return null;
