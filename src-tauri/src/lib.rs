@@ -64,6 +64,7 @@ pub fn run() {
             image::image_save,
             mic::mic_start,
             mic::mic_stop,
+            mic::mic_drop,
             project::project_add,
             project::project_list,
             project::project_rename,

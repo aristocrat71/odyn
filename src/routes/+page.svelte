@@ -23,7 +23,7 @@
   import Terminal from "$lib/terminal/Terminal.svelte";
   import { begin, step, target, touch, type Cycle } from "$lib/mru";
   import { drawsWithWebgl, tileSize, type Size } from "$lib/wall";
-  import { platformOf, routeKey, type OdynAction } from "$lib/terminal/keys";
+  import { isTalkKey, platformOf, routeKey, type OdynAction } from "$lib/terminal/keys";
   import * as pty from "$lib/terminal/pty";
 
   const platform = platformOf(navigator.platform);
@@ -437,6 +437,34 @@
     void shown.catch((error) => (settle(), failed(error)));
   }
 
+  /** Option must be held alone this long before recording starts, so a quick ⌥ shortcut is no talk. */
+  const OPTION_HOLD = 250;
+  let optionWait: ReturnType<typeof setTimeout> | undefined;
+  /** True while a hold of Option records. */
+  let optionTalks = false;
+
+  /** A key goes down. Option alone begins a hold, and any other key ends it unheard. */
+  function optionDown(event: KeyboardEvent) {
+    if (!isTalkKey(event)) return optionUp(true);
+    if (event.repeat || optionWait || optionTalks) return;
+    optionWait = setTimeout(() => {
+      optionWait = undefined;
+      listen(true);
+      optionTalks = listening;
+    }, OPTION_HOLD);
+  }
+
+  /** Option comes up: the recording is heard, or dropped when the hold became a shortcut. */
+  function optionUp(drop: boolean) {
+    clearTimeout(optionWait);
+    optionWait = undefined;
+    if (!optionTalks) return;
+    optionTalks = false;
+    if (!drop) return listen(false);
+    listening = false;
+    void opening?.then(mic.drop).catch((error) => console.warn("drop the recording", error));
+  }
+
   /** The talk hotkey goes down or up, in any app. Odyn comes to the front and listens. */
   function hotkeyed({ down, front }: hotkey.Press) {
     if (!down) return listen(false);
@@ -460,6 +488,8 @@
       if (event.key === "Escape") editing = null;
       return;
     }
+    // Option is no sign, so it talks also from the talk bar.
+    optionDown(event);
     // The talk bar routes its own keys, and gives Odyn's shortcuts to `odyn`.
     // The search field of the left bar takes its own keys too.
     if (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement) {
@@ -477,7 +507,6 @@
     event.preventDefault();
     if (action === "focus-talk") talk?.focus();
     else if (action === "copy") pane.copySelection();
-    else if (action === "talk") listen(!event.repeat || listening);
     else if (typeof action === "object") sendKeys(action.send);
   }
 
@@ -491,7 +520,7 @@
 
   function onkeyup(event: KeyboardEvent) {
     if (event.key === "Control") endCycle();
-    if (event.key === " ") listen(false);
+    if (event.key === "Alt") optionUp(false);
   }
 
   // A click must not leave the focus on a button: Enter or Space would press it again.
@@ -548,7 +577,7 @@
   {onkeydowncapture}
   {onkeyup}
   {onmousedown}
-  onblur={() => (endCycle(), listen(false))}
+  onblur={() => (endCycle(), optionUp(true), listen(false))}
 />
 
 <!-- The layout of the mock. -->

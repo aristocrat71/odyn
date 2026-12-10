@@ -10,6 +10,11 @@ export function start(): Promise<void> {
   return invoke<void>("mic_start");
 }
 
+/** Closes the microphone and drops the recording, which is not turned into text. */
+export function drop(): Promise<void> {
+  return invoke<void>("mic_drop");
+}
+
 /** Closes the microphone and gives the recording as text. Nothing is sent to an agent. */
 export function stop(): Promise<Heard> {
   return invoke<Heard>("mic_stop");

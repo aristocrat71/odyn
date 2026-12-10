@@ -2,7 +2,7 @@
   import { tick } from "svelte";
   import type { Named } from "$lib/route";
   import { hear as heardInto, plan, type Act, type Around } from "$lib/talk";
-  import { isImagePaste, routeKey } from "$lib/terminal/keys";
+  import { isImagePaste, routeKey, talkKeyName } from "$lib/terminal/keys";
   import * as pictureFiles from "$lib/pictures";
   import { kept, nextNumber, pieces, tag, thumbnail, type Piece, type Picture } from "$lib/pictures";
   import type { OdynAction, Platform } from "$lib/terminal/keys";
@@ -183,7 +183,7 @@
     autocomplete="off"
     spellcheck="false"
     aria-label="Command for the open agent"
-    placeholder="Hold Space and talk, or type."
+    placeholder="Hold {talkKeyName(platform)} and talk, or type."
     bind:this={input}
     bind:value={text}
     {onkeydown}
