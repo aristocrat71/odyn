@@ -140,9 +140,11 @@
     flex: none;
     display: flex;
     align-items: center;
-    gap: 10px;
-    height: 30px;
-    padding: 0 10px;
+    justify-content: space-between;
+    gap: 12px;
+    min-width: 120px;
+    height: 32px;
+    padding: 0 16px;
     color: var(--dim);
     font-size: 14px;
     font-weight: 600;
