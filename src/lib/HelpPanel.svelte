@@ -7,7 +7,7 @@
   let panel: HTMLElement;
   const mac = $derived(platform === "mac");
   const rows = $derived([
-    [`Hold ${talkKeyName(platform)}`, "Talk to the open agent"],
+    [`Hold ${talkKeyName(platform)}`, "Talk to the open agent. The left one jumps words"],
     // Not in the mock: the talk hotkey, when Odyn holds one.
     ...(talkKeys ? [[`Hold ${talkKeys}`, "Talk to the open agent, from any app"]] : []),
     ["/", "Type a command"],

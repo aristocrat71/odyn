@@ -536,7 +536,7 @@
 
   function onkeyup(event: KeyboardEvent) {
     if (event.key === "Control") endCycle();
-    if (event.key === "Alt") optionUp(false);
+    if (event.code === "AltRight") optionUp(false);
   }
 
   // A click must not leave the focus on a button: Enter or Space would press it again.

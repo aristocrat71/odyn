@@ -198,13 +198,15 @@ test("Space is no talk key: nothing with an agent open, a space in the talk bar"
 });
 
 test("Option held alone is the talk key, and not with another modifier", () => {
-  expect(isTalkKey(key("Alt", "AltLeft", alt))).toBe(true);
+  // Only the right key talks: the left one jumps words, as ⌥← and ⌥→.
+  expect(isTalkKey(key("Alt", "AltLeft", alt))).toBe(false);
   expect(isTalkKey(key("Alt", "AltRight", alt))).toBe(true);
+  expect(isTalkKey(key("AltGraph", "AltRight", { ...alt, ctrlKey: true }))).toBe(true);
   for (const mods of [ctrl, shift, { metaKey: true }]) {
-    expect(isTalkKey(key("Alt", "AltLeft", { ...alt, ...mods }))).toBe(false);
+    expect(isTalkKey(key("Alt", "AltRight", { ...alt, ...mods }))).toBe(false);
   }
   expect(isTalkKey(key("†", "KeyT", alt))).toBe(false);
   expect(isTalkKey(key(" ", "Space"))).toBe(false);
-  expect(talkKeyName("mac")).toBe("Option");
-  expect(talkKeyName("windows")).toBe("Alt");
+  expect(talkKeyName("mac")).toBe("right Option");
+  expect(talkKeyName("windows")).toBe("right Alt");
 });
