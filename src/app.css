@@ -1,8 +1,8 @@
 /* Colour tokens and base rules: Catppuccin Latte and Mocha, as in the owner's kitty, with
    slightly rounded corners. --tab is the open tab, as kitty's active tab. */
-:root{--radius:4px;--radius-lg:6px;--bg:#dce0e8;--surface:#e6e9ef;--well:#eff1f5;--ink:#4c4f69;--dim:#6c6f85;--line:#bcc0cc;--accent:#1e66f5;--wait:#fe640b;--ok:#40a02b;--live:#d20f39;--tab:#8839ef;--bubble:#e6e9ef;--sans:"Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#11111b;--surface:#181825;--well:#1e1e2e;--ink:#cdd6f4;--dim:#a6adc8;--line:#45475a;--accent:#89b4fa;--wait:#fab387;--ok:#a6e3a1;--live:#f38ba8;--tab:#cba6f7;--bubble:#313244}}
-:root[data-theme="dark"]{color-scheme:dark;--bg:#11111b;--surface:#181825;--well:#1e1e2e;--ink:#cdd6f4;--dim:#a6adc8;--line:#45475a;--accent:#89b4fa;--wait:#fab387;--ok:#a6e3a1;--live:#f38ba8;--tab:#cba6f7;--bubble:#313244}
+:root{--radius:4px;--radius-lg:6px;--bg:#dce0e8;--surface:#e6e9ef;--well:#eff1f5;--ink:#4c4f69;--dim:#6c6f85;--line:#bcc0cc;--accent:#1e66f5;--work:#df8e1d;--wait:#fe640b;--ok:#40a02b;--live:#d20f39;--tab:#8839ef;--bubble:#e6e9ef;--sans:"Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#11111b;--surface:#181825;--well:#1e1e2e;--ink:#cdd6f4;--dim:#a6adc8;--line:#45475a;--accent:#89b4fa;--work:#f9e2af;--wait:#fab387;--ok:#a6e3a1;--live:#f38ba8;--tab:#cba6f7;--bubble:#313244}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#11111b;--surface:#181825;--well:#1e1e2e;--ink:#cdd6f4;--dim:#a6adc8;--line:#45475a;--accent:#89b4fa;--work:#f9e2af;--wait:#fab387;--ok:#a6e3a1;--live:#f38ba8;--tab:#cba6f7;--bubble:#313244}
 
 /* Terminal colours with no token above: kitty's Catppuccin ANSI colours. */
 :root{--term-black:#5c5f77;--term-bright-black:#6c6f85;--term-white:#acb0be;--term-bright-white:#bcc0cc;--term-magenta:#ea76cb;--term-cyan:#179299}
@@ -20,9 +20,10 @@ button{cursor:pointer;background:none;border:0;padding:0}
 
 /* The status glyphs and the line of details under an agent, shared by the left bar, the wall and the open agent. */
 .st{display:inline-block;flex:none;width:10px;height:10px}
-.st.working{border:2px solid var(--accent);border-top-color:transparent;border-radius:50%;animation:spin .9s linear infinite}
+.st.working{border:2px solid var(--work);border-top-color:transparent;border-radius:50%;animation:spin .9s linear infinite}
 .st.waiting{width:9px;height:9px;background:var(--wait);border-radius:2px;transform:rotate(45deg)}
 .st.done{width:6px;height:10px;margin:0 3px 2px 1px;border:solid var(--ok);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.rs.on .st.working,.ptab[aria-selected="true"] .st.working{border-color:var(--bg);border-top-color:transparent}
 .st.idle{width:8px;height:8px;margin:1px;background:var(--ok);border-radius:50%;animation:pulse 1.6s ease-in-out infinite}
 .st.stopped{width:9px;border:solid var(--dim);border-width:0 3px}
 .meta{display:flex;flex-wrap:wrap;gap:0 10px;color:var(--dim);font-size:11px}
