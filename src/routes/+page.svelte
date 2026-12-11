@@ -751,6 +751,7 @@
       appCursor={() => (open && panes[open.id]?.appCursor()) ?? false}
       boxText={() => (open && running && panes[open.id]?.boxText()) || ""}
       target={open && running ? open.id : null}
+      project={project?.id ?? null}
       ontype={(id, bytes) => live.get(id)?.session?.write(bytes)}
       onsend={sendCommand}
       onkey={sendKeys}

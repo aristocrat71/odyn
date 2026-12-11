@@ -42,6 +42,7 @@
     [mac ? "⌥T, ⌥W" : "Alt+T, Alt+W", "New agent, close agent"],
     [mac ? "⌘T" : "Ctrl+T", "New agent"],
     [mac ? "⌘O" : "Ctrl+O", "Add a project"],
+    ["↑, ↓", "Go through the texts sent from the bar in this project"],
     ["↑, ↓, Enter", "Go to the open agent's menu, such as /resume, when the bar is empty"],
     [mac ? "⌘V" : "Ctrl+V", "Paste a picture into the bar. Its tag, such as [image 1], marks its place"],
   ]);

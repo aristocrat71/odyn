@@ -7,6 +7,7 @@
   import { kept, nextNumber, pieces, tag, thumbnail, type Piece, type Picture } from "$lib/pictures";
   import type { OdynAction, Platform } from "$lib/terminal/keys";
   import { completed, completedMention, isMention, isSlash, retype, upMention } from "$lib/slash";
+  import { keepHistory, remembered, savedHistory, step, type Browse } from "$lib/history";
 
   type Props = {
     platform: Platform;
@@ -30,6 +31,8 @@
     boxText: () => string;
     /** The open agent, whose box takes a "/" command while it is typed. */
     target: string | null;
+    /** The open project, whose history ↑ and ↓ go through. */
+    project: string | null;
     /** Types into the box of the agent `id`, which need not be open any more. */
     ontype: (id: string, bytes: string) => void;
     /** True while the microphone records. */
@@ -51,6 +54,7 @@
     talkKey,
     boxText,
     target,
+    project,
     ontype,
     live,
     busy,
@@ -79,6 +83,38 @@
   $effect(() => {
     if (!text.trim()) direct = false;
   });
+
+  let history: string[] = [];
+  let browse: Browse = null;
+  $effect(() => {
+    history = project ? savedHistory(project) : [];
+    browse = null;
+  });
+
+  function remember(sent: string) {
+    if (!project || pictures.length) return;
+    history = remembered(history, sent);
+    keepHistory(project, history);
+    browse = null;
+  }
+
+  /** ↑ on the first line and ↓ on the last go through the history while Claude Code's box
+   * shows. A menu or a question of Claude Code keeps the arrows. */
+  function historyKey(event: KeyboardEvent): boolean {
+    const up = event.key === "ArrowUp";
+    if (!up && event.key !== "ArrowDown") return false;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing)
+      return false;
+    if (!browse && (mirrored || !boxText())) return false;
+    const [from, to] = [input.selectionStart, input.selectionEnd];
+    if (from !== to || (up ? text.slice(0, from) : text.slice(to)).includes("\n")) return false;
+    event.preventDefault();
+    const moved = step(history, browse, text, up ? -1 : 1);
+    if (!moved) return true;
+    ({ browse, text } = moved);
+    void tick().then(() => input.setSelectionRange(text.length, text.length));
+    return true;
+  }
 
   /** What the bar typed into Claude Code's box for a "/" command, so its menu shows. */
   let mirrored = "";
@@ -117,6 +153,7 @@
       else void complete();
     } else if (event.key === "Enter") {
       // Claude Code runs the command in its box, or the one picked in its menu.
+      remember(text);
       onkey("\r");
       mirrored = text = "";
     } else return false;
@@ -158,7 +195,7 @@
   });
 
   function onkeydown(event: KeyboardEvent) {
-    if (menuKey(event)) return;
+    if (historyKey(event) || menuKey(event)) return;
     const hasSelection = input.selectionStart !== input.selectionEnd;
     const place = { at: "talk" as const, hasSelection, empty: !text, appCursor: appCursor() };
     const action = routeKey(event, platform, place);
@@ -168,11 +205,13 @@
       onodyn(action.odyn);
     } else if (action === "submit") {
       if (next.act === undefined && !next.send) return;
+      remember(text);
       if (next.act !== undefined) ondo(next.act);
       else if (next.send) onsend(pieces(next.send.text, pictures), next.send.id);
       text = "";
     } else if (action === "clear") {
       text = "";
+      browse = null;
       input.blur();
     } else if (typeof action === "object") {
       onkey(action.send);
@@ -275,6 +314,7 @@
     bind:value={text}
     {onkeydown}
     {onpaste}
+    oninput={() => (browse = null)}
   ></textarea>
   <div id="wave" aria-hidden="true">
     <span class="bars"><i></i><i></i><i></i><i></i><i></i></span>
