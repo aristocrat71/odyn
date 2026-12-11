@@ -1,13 +1,36 @@
 <script lang="ts">
-  import { talkKeyName, type Platform } from "$lib/terminal/keys";
+  import type { Platform } from "$lib/terminal/keys";
+  import { talkKeyOf, type TalkKey } from "$lib/talkkey";
 
-  type Props = { platform: Platform; talkKeys: string | null; onclose: () => void };
-  let { platform, talkKeys, onclose }: Props = $props();
+  type Props = {
+    platform: Platform;
+    talkKeys: string | null;
+    /** The key that records while it is held alone, and its change. */
+    talkKey: TalkKey;
+    ontalkkey: (key: TalkKey) => void;
+    onclose: () => void;
+  };
+  let { platform, talkKeys, talkKey, ontalkkey, onclose }: Props = $props();
+
+  /** True while the next key press becomes the talk key. */
+  let picking = $state(false);
+  let refused = $state(false);
+
+  function onkeydowncapture(event: KeyboardEvent) {
+    if (!picking) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === "Escape") return (picking = false);
+    const key = talkKeyOf(event, platform);
+    refused = !key;
+    if (key) [picking, refused] = [false, false];
+    if (key) ontalkkey(key);
+  }
 
   let panel: HTMLElement;
   const mac = $derived(platform === "mac");
   const rows = $derived([
-    [`Hold ${talkKeyName(platform)}`, "Talk to the open agent. The left one jumps words"],
+    [`Hold ${talkKey.label}`, "Talk to the open agent. A short press types the key"],
     // Not in the mock: the talk hotkey, when Odyn holds one.
     ...(talkKeys ? [[`Hold ${talkKeys}`, "Talk to the open agent, from any app"]] : []),
     ["/", "Type a command"],
@@ -39,10 +62,18 @@
   }
 </script>
 
-<svelte:window {onmousedown} />
+<svelte:window {onmousedown} {onkeydowncapture} />
 
 <!-- The help panel of the mock. -->
 <div id="help" class="panel" bind:this={panel}>
+  <h2>Settings</h2>
+  <div class="set">
+    <span>Talk key</span>
+    <button class="btn" type="button" onclick={() => ((picking = true), (refused = false))}>
+      {picking ? "Press a key…" : talkKey.label}
+    </button>
+    {#if refused}<small>That key has a job of its own. Press another, or Esc.</small>{/if}
+  </div>
   <h2>Keyboard</h2>
   <dl>
     {#each rows as [keys, does] (keys)}
@@ -78,6 +109,24 @@
   h2 {
     margin: 0 0 8px;
     font-size: 13px;
+  }
+  .set {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    margin-bottom: 14px;
+  }
+  .set span {
+    font-weight: 600;
+  }
+  .set button {
+    min-width: 64px;
+    font-family: var(--mono);
+  }
+  .set small {
+    flex-basis: 100%;
+    color: var(--wait);
   }
   dl + h2 {
     margin-top: 14px;

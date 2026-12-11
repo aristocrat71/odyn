@@ -1,7 +1,7 @@
 // The key map of the requirements (section 11), row by row, in each place and on each platform.
 // @ts-expect-error bun has the test runner built in, and its types are not installed
 import { expect, test } from "bun:test";
-import { isTalkKey, odynKey, routeKey, talkKeyName, type CodedKey, type Place, type Platform, type Route } from "./keys";
+import { odynKey, routeKey, type CodedKey, type Place, type Platform, type Route } from "./keys";
 
 const PLATFORMS: Platform[] = ["mac", "windows", "linux"];
 const PLACES: Place[] = [
@@ -197,16 +197,3 @@ test("Space is no talk key: nothing with an agent open, a space in the talk bar"
   }
 });
 
-test("Option held alone is the talk key, and not with another modifier", () => {
-  // Only the right key talks: the left one jumps words, as ⌥← and ⌥→.
-  expect(isTalkKey(key("Alt", "AltLeft", alt))).toBe(false);
-  expect(isTalkKey(key("Alt", "AltRight", alt))).toBe(true);
-  expect(isTalkKey(key("AltGraph", "AltRight", { ...alt, ctrlKey: true }))).toBe(true);
-  for (const mods of [ctrl, shift, { metaKey: true }]) {
-    expect(isTalkKey(key("Alt", "AltRight", { ...alt, ...mods }))).toBe(false);
-  }
-  expect(isTalkKey(key("†", "KeyT", alt))).toBe(false);
-  expect(isTalkKey(key(" ", "Space"))).toBe(false);
-  expect(talkKeyName("mac")).toBe("right Option");
-  expect(talkKeyName("windows")).toBe("right Alt");
-});

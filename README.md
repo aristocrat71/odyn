@@ -22,7 +22,7 @@ Odyn does not replace Claude Code's own interface. Each agent runs the real Clau
 ### Talk or type
 
 - The talk bar at the bottom sends your words to the open agent.
-- To speak, hold the right Option key (right Alt on Windows and Linux), say the command, and let go. Odyn writes your words into the talk bar, and you press Enter to send them.
+- To speak, hold the talk key, say the command, and let go. The talk key is `\` unless you pick another in the `?` panel. A short press still types the key. Odyn writes your words into the talk bar, and you press Enter to send them.
 - The speech model runs on your computer. Your voice is not sent anywhere. The model understands English only.
 - Type `/` to see Claude Code's commands. The arrow keys choose one, Tab completes it, and Enter runs it.
 - Type `@` to mention a file, as in Claude Code. Enter or → picks a file or opens a folder, and ← goes up a folder.
@@ -33,7 +33,7 @@ Odyn does not replace Claude Code's own interface. Each agent runs the real Clau
 
 | Key on macOS | What it does |
 |---|---|
-| Hold the right ⌥ | Talk to the open agent |
+| Hold `\` | Talk to the open agent. You can pick another talk key |
 | ⌘1 to ⌘9 | Switch project |
 | ⌃Tab | Cycle through agents, most recent first |
 | ⌘J | Go to the next agent that waits for you |

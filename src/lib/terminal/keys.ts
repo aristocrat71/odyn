@@ -52,17 +52,6 @@ function isCopy(e: Key, platform: Platform) {
   return platform === "mac" ? e.metaKey && !e.ctrlKey : e.ctrlKey && e.shiftKey && !e.metaKey;
 }
 
-/** The talk key: the right Option, or right Alt outside macOS, held alone. The left one stays
- * for word jumps and signs. Windows may give right Alt as AltGraph, with Ctrl. */
-export const isTalkKey = (e: CodedKey) =>
-  e.code === "AltRight" &&
-  !e.metaKey &&
-  !e.shiftKey &&
-  (e.key === "AltGraph" || (e.key === "Alt" && !e.ctrlKey));
-
-export const talkKeyName = (platform: Platform) =>
-  platform === "mac" ? "right Option" : "right Alt";
-
 /** A key pressed while the talk bar is not focused. `appCursor` is the program's DECCKM mode. */
 export function paneKey(e: Key, platform: Platform, appCursor: boolean): PaneAction {
   if (isCopy(e, platform)) return "copy";

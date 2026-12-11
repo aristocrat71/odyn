@@ -2,7 +2,7 @@
   import { tick, untrack } from "svelte";
   import type { Named } from "$lib/route";
   import { hear as heardInto, plan, type Act, type Around } from "$lib/talk";
-  import { isImagePaste, routeKey, talkKeyName } from "$lib/terminal/keys";
+  import { isImagePaste, routeKey } from "$lib/terminal/keys";
   import * as pictureFiles from "$lib/pictures";
   import { kept, nextNumber, pieces, tag, thumbnail, type Piece, type Picture } from "$lib/pictures";
   import type { OdynAction, Platform } from "$lib/terminal/keys";
@@ -22,6 +22,8 @@
     onkey: (bytes: string) => void;
     /** A shortcut of Odyn that also works from here, such as ⌃Tab. */
     onodyn: (action: OdynAction) => void;
+    /** The name of the key that records while it is held. */
+    talkKey: string;
     /** The open program's cursor key mode, for the arrows that go to it from an empty bar. */
     appCursor: () => boolean;
     /** The text of Claude Code's input box, or "" when the screen shows none. */
@@ -46,6 +48,7 @@
     onkey,
     onodyn,
     appCursor,
+    talkKey,
     boxText,
     target,
     ontype,
@@ -235,7 +238,7 @@
     id="mic"
     type="button"
     tabindex="-1"
-    aria-label="Hold {talkKeyName(platform)} to talk"
+    aria-label="Hold {talkKey} to talk"
     onmousedown={(event) => event.preventDefault()}
     onpointerdown={() => ontalk(true)}
     onpointerup={() => ontalk(false)}
@@ -245,7 +248,7 @@
       <rect x="6" y="1.5" width="4" height="8" rx="2" />
       <path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5" />
     </svg>
-    <span>Hold {platform === "mac" ? "right [⌥]" : talkKeyName(platform)}</span>
+    <span>Hold [{talkKey}]</span>
   </button>
   {#if next.to}
     <!-- The "To" label of the mock's style sheet, also for what Odyn does itself. A press
