@@ -24,6 +24,13 @@ pub struct Details {
     pub model: Option<String>,
     /// How full the context is, in percent. Empty before the first answer.
     pub context: Option<u8>,
+    /// The tokens in the context after the last answer. Empty before the first answer.
+    #[serde(default)]
+    pub tokens: Option<u64>,
+    /// The size of the context window that Claude Code reports. Claude Code can measure the
+    /// percent against a smaller window, the one at which it compacts.
+    #[serde(default)]
+    pub window: Option<u64>,
 }
 
 /// The message of `odyn statusline` to the app: the details of one pane.
@@ -40,11 +47,22 @@ impl Details {
         let text = |path| data.pointer(path).and_then(Value::as_str).map(String::from);
         let used = data.pointer("/context_window/used_percentage");
         let percent = used.and_then(Value::as_f64).filter(|used| used.is_finite());
+        let usage = data
+            .pointer("/context_window/current_usage")
+            .filter(|u| u.is_object());
+        let tokens = usage.map(|usage| {
+            let count = |key: &str| usage.get(key).and_then(Value::as_u64).unwrap_or(0);
+            let read = count("cache_creation_input_tokens") + count("cache_read_input_tokens");
+            count("input_tokens") + read
+        });
+        let window = data.pointer("/context_window/context_window_size");
         Self {
             folder: text("/workspace/current_dir").or_else(|| text("/cwd")),
             branch: None,
             model: text("/model/display_name"),
             context: percent.map(|used| used.round().clamp(0.0, 100.0) as u8),
+            tokens,
+            window: window.and_then(Value::as_u64).filter(|size| *size > 0),
         }
     }
 
@@ -83,6 +101,7 @@ mod tests {
             branch: None,
             model: model.map(String::from),
             context,
+            ..Details::default()
         }
     }
 
@@ -99,6 +118,22 @@ mod tests {
     }
 
     #[test]
+    fn status_line_data_gives_the_tokens_in_context_and_the_window() {
+        let mut data = sample();
+        data["context_window"]["context_window_size"] = json!(1_000_000);
+        data["context_window"]["current_usage"] = json!({
+            "input_tokens": 2, "output_tokens": 822,
+            "cache_creation_input_tokens": 420, "cache_read_input_tokens": 285_520,
+        });
+        let read = Details::from_status_line(&data);
+        assert_eq!((read.tokens, read.window), (Some(285_942), Some(1_000_000)));
+        data["context_window"]["current_usage"] = Value::Null;
+        data["context_window"]["context_window_size"] = json!(0);
+        let read = Details::from_status_line(&data);
+        assert_eq!((read.tokens, read.window), (None, None));
+    }
+
+    #[test]
     fn status_line_data_gives_the_folder_the_model_and_the_context_use() {
         let read = Details::from_status_line(&sample());
         let want = details(Some("/code/odyn/src/app"), Some("Haiku 5.5"), Some(12));
@@ -107,8 +142,8 @@ mod tests {
         assert_eq!(shown, details(Some("src/app"), Some("Haiku 5.5"), Some(12)));
         // Only these values travel: no cost, no session name, no transcript path.
         let sent = serde_json::to_value(&shown).unwrap();
-        let want =
-            json!({ "folder": "src/app", "branch": null, "model": "Haiku 5.5", "context": 12 });
+        let want = json!({ "folder": "src/app", "branch": null, "model": "Haiku 5.5", "context": 12,
+                    "tokens": null, "window": null });
         assert_eq!(sent, want);
     }
 

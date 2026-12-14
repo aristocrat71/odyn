@@ -22,6 +22,9 @@ export type Details = {
   model: string | null;
   /** How full the context is, in percent. Null before the first answer. */
   context: number | null;
+  /** The tokens in the context, and the window that Claude Code reports. Null when unknown. */
+  tokens?: number | null;
+  window?: number | null;
 };
 
 /** A running agent has no finer status until its hooks report one: `report` is null. */
@@ -81,6 +84,19 @@ export function shortBranch(branch: string): string {
   return short === branch ? branch : `${short}…`;
 }
 
+/** A token count in short: 950, 286k, 1M, 1.5M. */
+export function shortCount(n: number): string {
+  if (n < 1000) return String(n);
+  if (n < 999_500) return `${Math.round(n / 1000)}k`;
+  return `${Number((n / 1_000_000).toFixed(1))}M`;
+}
+
+/** The context use, with the tokens and the window when Claude Code gives them. */
+function contextUse({ context, tokens, window }: Details) {
+  const count = tokens != null && window ? ` (${shortCount(tokens)}/${shortCount(window)})` : "";
+  return `${context ?? 0}%${count} context`;
+}
+
 /** The line of small values under an agent. The folder is not shown. */
 export function meta(agent: Agent) {
   const details = agent.details;
@@ -88,7 +104,7 @@ export function meta(agent: Agent) {
   const used = details.context ?? 0;
   const { branch: fullBranch, model } = details;
   const branch = fullBranch && shortBranch(fullBranch);
-  return { branch, fullBranch, model, context: `${used}% context`, high: used >= HIGH };
+  return { branch, fullBranch, model, context: contextUse(details), high: used >= HIGH };
 }
 
 /** The status glyphs of the mock. A ring is an agent that runs with no turn in progress. */

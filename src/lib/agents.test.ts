@@ -1,7 +1,7 @@
 // @ts-expect-error bun has the test runner built in, and its types are not installed
 import { expect, test } from "bun:test";
 import { agentOf, fullName, glyph, meta, oneLine, shortBranch } from "./agents";
-import { startLabel, statusLabel, tally } from "./agents";
+import { shortCount, startLabel, statusLabel, tally } from "./agents";
 import type { Agent, Details, Report } from "./agents";
 
 const info = {
@@ -125,6 +125,10 @@ test("the branch, the model and the context use show under an agent, and no fold
   expect(fresh).toMatchObject({ model: "Sonnet 5.5", context: "0% context" });
   expect(detailed({ ...details, context: 74 }).high).toBe(false);
   expect(detailed({ ...details, context: 75 })).toMatchObject({ context: "75% context", high: true });
+  // With the tokens and the window, a percent measured against another window shows.
+  const counted = { ...details, context: 71, tokens: 285_942, window: 1_000_000 };
+  expect(detailed(counted).context).toBe("71% (286k/1M) context");
+  expect(detailed({ ...counted, window: null }).context).toBe("71% context");
   // Outside git there is no branch.
   expect(detailed({ ...details, branch: null }).branch).toBeNull();
 });
@@ -144,4 +148,9 @@ test("the tooltip of a name is Claude Code's whole topic, when Odyn knows it", (
   expect(fullName({ ...agent, topic: "Hide the input box of Claude Code" })).toBe(
     "Hide the input box of Claude Code",
   );
+});
+
+test("a token count is short", () => {
+  const counts = [950, 1_000, 285_942, 999_499, 999_500, 1_000_000, 1_500_000].map(shortCount);
+  expect(counts).toEqual(["950", "1k", "286k", "999k", "1M", "1M", "1.5M"]);
 });
