@@ -1,6 +1,6 @@
 // @ts-expect-error bun has the test runner built in, and its types are not installed
 import { expect, test } from "bun:test";
-import { coverEnd, inputBox } from "./inputbox";
+import { coverEnd, inputBox, suggestionOf } from "./inputbox";
 
 const COLS = 100;
 const RULE = "─".repeat(COLS);
@@ -61,4 +61,24 @@ test("the cover runs to the bottom over the mode row, but leaves the command men
   expect(coverEnd([RULE, "❯ ", RULE, "  ❯ Yes", "    No"], { from: 0, to: 2 })).toBe(4);
   const files = [RULE, "❯ look at @REA", RULE, "    + README.md", "    + src/"];
   expect(coverEnd(files, { from: 0, to: 2 })).toBe(2);
+});
+
+// A row of the box: "❯", a no-break space, then the text, dim or not.
+const row = (text: string, dim: boolean) => [
+  { char: "❯", dim: false },
+  { char: "\u00a0", dim: false },
+  ...[...text].map((char) => ({ char, dim })),
+];
+
+test("the suggested prompt is the dim text in Claude Code's box", () => {
+  expect(suggestionOf([row("run the tests", true)])).toBe("run the tests");
+  // A suggestion over two rows reads as one line.
+  const next = [{ char: " ", dim: false }, ...row("and push", true).slice(2)];
+  expect(suggestionOf([row("commit the fix", true), next])).toBe("commit the fix and push");
+});
+
+test("the owner's own text and the placeholder of a new session are no suggestion", () => {
+  expect(suggestionOf([row("fix the bug", false)])).toBe("");
+  expect(suggestionOf([row('Try "edit pty.ts to…"', true)])).toBe("");
+  expect(suggestionOf([row("", true)])).toBe("");
 });

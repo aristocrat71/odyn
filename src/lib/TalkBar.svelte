@@ -31,6 +31,8 @@
     boxText: () => string;
     /** The open agent, whose box takes a "/" command while it is typed. */
     target: string | null;
+    /** The prompt Claude Code suggests. → takes it into the empty bar. */
+    suggestion: string;
     /** The open project, whose history ↑ and ↓ go through. */
     project: string | null;
     /** Types into the box of the agent `id`, which need not be open any more. */
@@ -55,6 +57,7 @@
     boxText,
     target,
     project,
+    suggestion,
     ontype,
     live,
     busy,
@@ -194,8 +197,18 @@
     if (input.scrollHeight) input.style.height = `${input.scrollHeight}px`;
   });
 
+  /** → in the empty bar takes Claude Code's suggested prompt. */
+  function suggestionKey(event: KeyboardEvent): boolean {
+    const plain = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+    if (event.key !== "ArrowRight" || !plain || text || !suggestion) return false;
+    event.preventDefault();
+    text = suggestion;
+    void tick().then(() => input.setSelectionRange(text.length, text.length));
+    return true;
+  }
+
   function onkeydown(event: KeyboardEvent) {
-    if (historyKey(event) || menuKey(event)) return;
+    if (suggestionKey(event) || historyKey(event) || menuKey(event)) return;
     const hasSelection = input.selectionStart !== input.selectionEnd;
     const place = { at: "talk" as const, hasSelection, empty: !text, appCursor: appCursor() };
     const action = routeKey(event, platform, place);
@@ -309,7 +322,7 @@
     autocomplete="off"
     spellcheck="false"
     aria-label="Command for the open agent"
-    placeholder="click clack click"
+    placeholder={suggestion || "click clack click"}
     bind:this={input}
     bind:value={text}
     {onkeydown}

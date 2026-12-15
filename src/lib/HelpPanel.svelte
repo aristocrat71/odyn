@@ -43,6 +43,7 @@
     [mac ? "⌘T" : "Ctrl+T", "New agent"],
     [mac ? "⌘O" : "Ctrl+O", "Add a project"],
     ["↑, ↓", "Go through the texts sent from the bar in this project"],
+    ["→", "Take the prompt that Claude Code suggests, shown dim in the empty bar"],
     ["↑, ↓, Enter", "Go to the open agent's menu, such as /resume, when the bar is empty"],
     [mac ? "⌘V" : "Ctrl+V", "Paste a picture into the bar. Its tag, such as [image 1], marks its place"],
   ]);

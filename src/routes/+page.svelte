@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import AgentMeta from "$lib/AgentMeta.svelte";
@@ -90,6 +90,13 @@
   const project = $derived(projects.find((project) => project.id === projectId));
   const here = $derived(agents.filter((agent) => agent.project === projectId));
   const open = $derived(agents.find((agent) => agent.id === openId));
+  /** The prompt that the open agent's Claude Code suggests, shown in the talk bar. */
+  let suggested = $state("");
+  // An idle pane draws nothing new, so a switch reads its suggestion at once.
+  $effect(() => {
+    const id = open?.id;
+    suggested = untrack(() => (id && panes[id]?.suggestion()) || "");
+  });
   const running = $derived(open?.status === "running");
   /** The agents of every project that wait on the owner, newest first. */
   const waiting = $derived(waitingList(agents));
@@ -722,6 +729,7 @@
           onresize={(cols, rows) => resized(agent.id, { cols, rows })}
           onreply={(data) => live.get(agent.id)?.session?.write(data)}
           ontitle={(title) => void titled(agent.id, title)}
+          onsuggest={(text) => agent.id === open?.id && (suggested = text)}
           onlink={(url) => openUrl(url).catch((error) => console.warn("open link", error))}
         />
       {/snippet}
@@ -752,6 +760,7 @@
       boxText={() => (open && running && panes[open.id]?.boxText()) || ""}
       target={open && running ? open.id : null}
       project={project?.id ?? null}
+      suggestion={open && running ? suggested : ""}
       ontype={(id, bytes) => live.get(id)?.session?.write(bytes)}
       onsend={sendCommand}
       onkey={sendKeys}
