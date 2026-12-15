@@ -31,3 +31,18 @@ export function coverEnd(lines: string[], box: { from: number; to: number }): nu
   const menu = mention || command.test(lines[box.from + 1]?.trimStart() ?? "");
   return menu || command.test(lines[box.to + 1]?.trimStart() ?? "") ? box.to : lines.length - 1;
 }
+
+/** The prompt Claude Code suggests, from the cells inside its box: the dim text, unless the
+ * box holds text of its own. Its "Try …" placeholder for a new session is no suggestion. */
+export function suggestionOf(rows: { char: string; dim: boolean }[][]): string {
+  let dim = "";
+  for (const row of rows) {
+    for (const { char, dim: faint } of row) {
+      if (faint) dim += char;
+      else if (char.trim() && char !== "❯") return "";
+    }
+    dim += " ";
+  }
+  const text = dim.replace(/\s+/g, " ").trim();
+  return /^Try ".*"$/.test(text) ? "" : text;
+}

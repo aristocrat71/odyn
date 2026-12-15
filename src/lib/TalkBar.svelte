@@ -2,11 +2,12 @@
   import { tick, untrack } from "svelte";
   import type { Named } from "$lib/route";
   import { hear as heardInto, plan, type Act, type Around } from "$lib/talk";
-  import { isImagePaste, routeKey, talkKeyName } from "$lib/terminal/keys";
+  import { isImagePaste, routeKey } from "$lib/terminal/keys";
   import * as pictureFiles from "$lib/pictures";
   import { kept, nextNumber, pieces, tag, thumbnail, type Piece, type Picture } from "$lib/pictures";
   import type { OdynAction, Platform } from "$lib/terminal/keys";
   import { completed, completedMention, isMention, isSlash, retype, upMention } from "$lib/slash";
+  import { keepHistory, remembered, savedHistory, step, type Browse } from "$lib/history";
 
   type Props = {
     platform: Platform;
@@ -22,12 +23,18 @@
     onkey: (bytes: string) => void;
     /** A shortcut of Odyn that also works from here, such as ⌃Tab. */
     onodyn: (action: OdynAction) => void;
+    /** The name of the key that records while it is held. */
+    talkKey: string;
     /** The open program's cursor key mode, for the arrows that go to it from an empty bar. */
     appCursor: () => boolean;
     /** The text of Claude Code's input box, or "" when the screen shows none. */
     boxText: () => string;
     /** The open agent, whose box takes a "/" command while it is typed. */
     target: string | null;
+    /** The prompt Claude Code suggests. → takes it into the empty bar. */
+    suggestion: string;
+    /** The open project, whose history ↑ and ↓ go through. */
+    project: string | null;
     /** Types into the box of the agent `id`, which need not be open any more. */
     ontype: (id: string, bytes: string) => void;
     /** True while the microphone records. */
@@ -46,8 +53,11 @@
     onkey,
     onodyn,
     appCursor,
+    talkKey,
     boxText,
     target,
+    project,
+    suggestion,
     ontype,
     live,
     busy,
@@ -76,6 +86,38 @@
   $effect(() => {
     if (!text.trim()) direct = false;
   });
+
+  let history: string[] = [];
+  let browse: Browse = null;
+  $effect(() => {
+    history = project ? savedHistory(project) : [];
+    browse = null;
+  });
+
+  function remember(sent: string) {
+    if (!project || pictures.length) return;
+    history = remembered(history, sent);
+    keepHistory(project, history);
+    browse = null;
+  }
+
+  /** ↑ on the first line and ↓ on the last go through the history while Claude Code's box
+   * shows. A menu or a question of Claude Code keeps the arrows. */
+  function historyKey(event: KeyboardEvent): boolean {
+    const up = event.key === "ArrowUp";
+    if (!up && event.key !== "ArrowDown") return false;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing)
+      return false;
+    if (!browse && (mirrored || !boxText())) return false;
+    const [from, to] = [input.selectionStart, input.selectionEnd];
+    if (from !== to || (up ? text.slice(0, from) : text.slice(to)).includes("\n")) return false;
+    event.preventDefault();
+    const moved = step(history, browse, text, up ? -1 : 1);
+    if (!moved) return true;
+    ({ browse, text } = moved);
+    void tick().then(() => input.setSelectionRange(text.length, text.length));
+    return true;
+  }
 
   /** What the bar typed into Claude Code's box for a "/" command, so its menu shows. */
   let mirrored = "";
@@ -114,6 +156,7 @@
       else void complete();
     } else if (event.key === "Enter") {
       // Claude Code runs the command in its box, or the one picked in its menu.
+      remember(text);
       onkey("\r");
       mirrored = text = "";
     } else return false;
@@ -154,8 +197,18 @@
     if (input.scrollHeight) input.style.height = `${input.scrollHeight}px`;
   });
 
+  /** → in the empty bar takes Claude Code's suggested prompt. */
+  function suggestionKey(event: KeyboardEvent): boolean {
+    const plain = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+    if (event.key !== "ArrowRight" || !plain || text || !suggestion) return false;
+    event.preventDefault();
+    text = suggestion;
+    void tick().then(() => input.setSelectionRange(text.length, text.length));
+    return true;
+  }
+
   function onkeydown(event: KeyboardEvent) {
-    if (menuKey(event)) return;
+    if (suggestionKey(event) || historyKey(event) || menuKey(event)) return;
     const hasSelection = input.selectionStart !== input.selectionEnd;
     const place = { at: "talk" as const, hasSelection, empty: !text, appCursor: appCursor() };
     const action = routeKey(event, platform, place);
@@ -165,11 +218,13 @@
       onodyn(action.odyn);
     } else if (action === "submit") {
       if (next.act === undefined && !next.send) return;
+      remember(text);
       if (next.act !== undefined) ondo(next.act);
       else if (next.send) onsend(pieces(next.send.text, pictures), next.send.id);
       text = "";
     } else if (action === "clear") {
       text = "";
+      browse = null;
       input.blur();
     } else if (typeof action === "object") {
       onkey(action.send);
@@ -231,22 +286,6 @@
       {#if pictureProblem}<span class="problem">{pictureProblem}</span>{/if}
     </div>
   {/if}
-  <button
-    id="mic"
-    type="button"
-    tabindex="-1"
-    aria-label="Hold {talkKeyName(platform)} to talk"
-    onmousedown={(event) => event.preventDefault()}
-    onpointerdown={() => ontalk(true)}
-    onpointerup={() => ontalk(false)}
-    onpointerleave={() => ontalk(false)}
-  >
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <rect x="6" y="1.5" width="4" height="8" rx="2" />
-      <path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5" />
-    </svg>
-    <span>Hold {platform === "mac" ? "[⌥]" : talkKeyName(platform)}</span>
-  </button>
   {#if next.to}
     <!-- The "To" label of the mock's style sheet, also for what Odyn does itself. A press
          gives the text to the open agent. -->
@@ -267,17 +306,36 @@
     autocomplete="off"
     spellcheck="false"
     aria-label="Command for the open agent"
-    placeholder="click clack click"
+    placeholder={suggestion || "click clack click"}
     bind:this={input}
     bind:value={text}
     {onkeydown}
     {onpaste}
+    oninput={() => (browse = null)}
   ></textarea>
   <div id="wave" aria-hidden="true">
     <span class="bars"><i></i><i></i><i></i><i></i><i></i></span>
     <span>{live ? "Listening. Release to finish." : "Transcribing."}</span>
   </div>
   <span id="hint" class:held={next.held}>{next.hint}</span>
+  <button
+    id="mic"
+    class:bare={Boolean(text)}
+    type="button"
+    title="Hold {talkKey} to talk"
+    tabindex="-1"
+    aria-label="Hold {talkKey} to talk"
+    onmousedown={(event) => event.preventDefault()}
+    onpointerdown={() => ontalk(true)}
+    onpointerup={() => ontalk(false)}
+    onpointerleave={() => ontalk(false)}
+  >
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <rect x="6" y="1.5" width="4" height="8" rx="2" />
+      <path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5" />
+    </svg>
+    <span>Hold [{talkKey}]</span>
+  </button>
 </div>
 
 <style>
@@ -289,7 +347,7 @@
     align-items: flex-end;
     gap: 12px;
     min-height: 48px;
-    padding: 0 16px 0 6px;
+    padding: 0 6px 0 16px;
     background: var(--well);
     border: 1px solid var(--line);
   }
@@ -449,12 +507,21 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
+    align-self: center;
     height: 36px;
-    margin-bottom: 5px;
     padding: 0 14px;
     background: var(--ink);
     color: var(--bg);
     font-weight: 600;
+  }
+  /* With text in the bar, the button is only its icon, and the text gets the width. */
+  #mic.bare {
+    width: 36px;
+    padding: 0;
+    justify-content: center;
+  }
+  #mic.bare span {
+    display: none;
   }
   .live #mic {
     background: var(--live);

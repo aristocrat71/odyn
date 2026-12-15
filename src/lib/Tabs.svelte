@@ -107,7 +107,7 @@
     {/if}
     <button
       class="ib"
-      aria-label="Keyboard shortcuts"
+      aria-label="Keys and settings"
       aria-controls="help"
       aria-expanded={help}
       onclick={onhelp}>?</button

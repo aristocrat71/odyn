@@ -147,6 +147,7 @@ fn the_app_gets_the_folder_the_branch_the_model_and_the_context_use_of_the_sessi
         branch: branch.map(String::from),
         model: Some(model.into()),
         context,
+        ..Details::default()
     };
 
     // Before the first answer the context use is empty. The owner then changes the model.

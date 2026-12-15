@@ -6,7 +6,7 @@
   import { WebLinksAddon } from "@xterm/addon-web-links";
   import { WebglAddon } from "@xterm/addon-webgl";
   import "@xterm/xterm/css/xterm.css";
-  import { coverEnd, inputBox } from "./inputbox";
+  import { coverEnd, inputBox, suggestionOf } from "./inputbox";
   import { webUrl } from "./links";
   import { fontFamily, readTheme } from "./theme";
 
@@ -29,6 +29,8 @@
     onlink?: (url: string) => void;
     /** The program set the terminal's title. */
     ontitle?: (title: string) => void;
+    /** The prompt that Claude Code suggests in its box changed. "" when there is none. */
+    onsuggest?: (text: string) => void;
   };
   let {
     active = true,
@@ -41,6 +43,7 @@
     onreply,
     onlink,
     ontitle,
+    onsuggest,
   }: Props = $props();
 
   // The mock's sizes: 13px for the open agent, 12px in a tile.
@@ -87,6 +90,37 @@
     const box = inputBox(lines, term.cols);
     return box ? lines.slice(box.from + 1, box.to).join("") : "";
   }
+
+  /** The prompt Claude Code suggests: dim text in its box, other than its "Try …" placeholder.
+   * "" when there is none, or when the box holds text of its own. */
+  export function suggestion() {
+    if (!term) return "";
+    const buffer = term.buffer.active;
+    const rows = Array.from({ length: term.rows }, (_, row) => buffer.getLine(buffer.baseY + row));
+    const box = inputBox(rows.map((row) => row?.translateToString(true) ?? ""), term.cols);
+    if (!box) return "";
+    const cells = rows.slice(box.from + 1, box.to).map((row) =>
+      Array.from({ length: row?.length ?? 0 }, (_, x) => {
+        const cell = row?.getCell(x);
+        return { char: cell?.getChars() || " ", dim: Boolean(cell?.isDim()) };
+      }),
+    );
+    return suggestionOf(cells);
+  }
+
+  // The pane never has keyboard focus, so it reports focus itself: the open agent has it while
+  // Odyn's window does. Claude Code writes its recap when the owner comes back.
+  let focused = true;
+  function reportFocus() {
+    const now = active && large && document.hasFocus();
+    if (now === focused) return;
+    focused = now;
+    if (term?.modes.sendFocusMode) onreply?.(now ? "\x1b[I" : "\x1b[O");
+  }
+  $effect(() => {
+    void [active, large];
+    reportFocus();
+  });
 
   export function scrollToBottom() {
     term?.scrollToBottom();
@@ -216,9 +250,14 @@
     // No key reaches xterm, so this data is only what xterm answers by itself.
     t.onData((data) => onreply?.(data));
     t.onResize(({ cols, rows }) => onresize?.(cols, rows));
-    t.onRender(() => coverInputBox(t));
+    t.onRender(() => {
+      coverInputBox(t);
+      if (large) onsuggest?.(suggestion());
+    });
     t.onTitleChange((title) => ontitle?.(title));
     document.addEventListener("copy", oncopy);
+    addEventListener("focus", reportFocus);
+    addEventListener("blur", reportFocus);
 
     // xterm draws no cursor until its first focus. Leaving the other screen also starts it.
     t.write("\x1b[?47l");
@@ -242,6 +281,8 @@
       disposed = true;
       resize.disconnect();
       document.removeEventListener("copy", oncopy);
+      removeEventListener("focus", reportFocus);
+      removeEventListener("blur", reportFocus);
       scheme.removeEventListener("change", retheme);
       dropWebgl();
       t.dispose();

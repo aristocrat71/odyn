@@ -70,7 +70,7 @@ test("a transcript with a name shows its agent, and Enter sends the rest there",
   expect(plan(draft, AGENTS)).toEqual({
     to: "birch",
     held: false,
-    hint: "Enter sends to birch. Esc cancels.",
+    hint: "",
     send: { text: "run the tests", id: "2" },
   });
 });
@@ -85,7 +85,7 @@ test("the agent follows the text when the owner edits the name", () => {
 
 test("a text with no name is for the open agent, as it is", () => {
   const send = { text: SAID, id: null };
-  const hint = "Enter sends. Esc cancels.";
+  const hint = "";
   expect(plan(hear(EMPTY, SAID), AGENTS)).toEqual({ to: null, held: false, hint, send });
   expect(plan(EMPTY, AGENTS)).toEqual({ to: null, held: false, hint: "", send: null });
 });
@@ -122,7 +122,7 @@ test("a command for Odyn shows what Odyn does, and Enter sends nothing to an age
   expect(does("Odin, stop birch.")).toEqual({
     to: "stop birch",
     held: false,
-    hint: "Enter closes birch. Esc cancels.",
+    hint: "Enter closes birch.",
     send: null,
     odyn: true,
     act: { close: "2" },

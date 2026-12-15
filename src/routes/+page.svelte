@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import AgentMeta from "$lib/AgentMeta.svelte";
@@ -23,7 +23,8 @@
   import Terminal from "$lib/terminal/Terminal.svelte";
   import { begin, step, target, touch, type Cycle } from "$lib/mru";
   import { drawsWithWebgl, tileSize, type Size } from "$lib/wall";
-  import { isTalkKey, platformOf, routeKey, type OdynAction } from "$lib/terminal/keys";
+  import { platformOf, routeKey, type OdynAction } from "$lib/terminal/keys";
+  import { isModifier, isTalkKey, keepTalkKey, savedTalkKey, type TalkKey } from "$lib/talkkey";
   import * as pty from "$lib/terminal/pty";
 
   const platform = platformOf(navigator.platform);
@@ -51,9 +52,15 @@
   let agents = $state<Agent[]>([]);
   /** The agent that is open full screen. Null shows the wall. */
   let openId = $state<string | null>(null);
-  /** A sentence about something that failed. `retry`: the project to start a new agent in.
-   * `fresh`: the agent whose conversation could not be resumed, to start again. */
-  let problem = $state<{ sentence: string; retry?: string; fresh?: string } | null>(null);
+  /** A sentence about something that failed. `project`: the only one where it shows. `retry`:
+   * the project to start a new agent in. `fresh`: the agent whose conversation could not be
+   * resumed, to start again. */
+  let problem = $state<{
+    sentence: string;
+    project?: string;
+    retry?: string;
+    fresh?: string;
+  } | null>(null);
   /** Why nothing is saved now. It shows until the cause is gone. */
   let unsaved = $state<store.StoreProblem | null>(null);
   /** The project or agent whose name panel shows, and the element the panel hangs under. */
@@ -89,6 +96,13 @@
   const project = $derived(projects.find((project) => project.id === projectId));
   const here = $derived(agents.filter((agent) => agent.project === projectId));
   const open = $derived(agents.find((agent) => agent.id === openId));
+  /** The prompt that the open agent's Claude Code suggests, shown in the talk bar. */
+  let suggested = $state("");
+  // An idle pane draws nothing new, so a switch reads its suggestion at once.
+  $effect(() => {
+    const id = open?.id;
+    suggested = untrack(() => (id && panes[id]?.suggestion()) || "");
+  });
   const running = $derived(open?.status === "running");
   /** The agents of every project that wait on the owner, newest first. */
   const waiting = $derived(waitingList(agents));
@@ -301,7 +315,7 @@
 
   /** Shows why a start failed, on the wall of the agent's project. `again` offers a new agent. */
   function fail(sentence: string, inProject: string, again = true, fresh?: string) {
-    problem = { sentence, retry: again ? inProject : undefined, fresh };
+    problem = { sentence, project: inProject, retry: again ? inProject : undefined, fresh };
     if (inProject === projectId) openId = null;
   }
 
@@ -368,6 +382,7 @@
     agents = agents.filter((agent) => agent.id !== id);
     recent = recent.filter((other) => other !== id);
     if (openId === id) openId = null;
+    if (problem?.fresh === id) problem = null;
   }
 
   /** The size of a new agent's terminal: that of the place where it will show. */
@@ -438,28 +453,56 @@
   }
 
   /** Option must be held alone this long before recording starts, so a quick ⌥ shortcut is no talk. */
-  const OPTION_HOLD = 250;
-  let optionWait: ReturnType<typeof setTimeout> | undefined;
-  /** True while a hold of Option records. */
-  let optionTalks = false;
+  const HOLD = 250;
+  let talkKey = $state(savedTalkKey());
+  let holdWait: ReturnType<typeof setTimeout> | undefined;
+  /** The sign of a talk key that types one, until the hold is long enough to talk. */
+  let holdSign: string | null = null;
+  /** True while a hold of the talk key records. */
+  let holdTalks = false;
 
-  /** A key goes down. Option alone begins a hold, and any other key ends it unheard. */
-  function optionDown(event: KeyboardEvent) {
-    if (!isTalkKey(event)) return optionUp(true);
-    if (event.repeat || optionWait || optionTalks) return;
-    optionWait = setTimeout(() => {
-      optionWait = undefined;
-      listen(true);
-      optionTalks = listening;
-    }, OPTION_HOLD);
+  function setTalkKey(key: TalkKey) {
+    talkKey = key;
+    keepTalkKey(key);
   }
 
-  /** Option comes up: the recording is heard, or dropped when the hold became a shortcut. */
-  function optionUp(drop: boolean) {
-    clearTimeout(optionWait);
-    optionWait = undefined;
-    if (!optionTalks) return;
-    optionTalks = false;
+  /** A key goes down. The talk key alone begins a hold, and any other key ends it unheard. */
+  function holdDown(event: KeyboardEvent) {
+    if (!isTalkKey(event, talkKey)) {
+      typeHeld();
+      return holdUp(true);
+    }
+    // A key that types waits: a short press types its sign at the release.
+    if (!isModifier(talkKey)) event.preventDefault();
+    if (event.repeat || holdWait || holdTalks) return;
+    holdSign = isModifier(talkKey) ? null : event.key;
+    holdWait = setTimeout(() => {
+      holdWait = undefined;
+      holdSign = null;
+      listen(true);
+      holdTalks = listening;
+    }, HOLD);
+  }
+
+  /** A press too short to talk types the key's sign where the cursor is. */
+  function typeHeld() {
+    if (!holdWait || !holdSign) return;
+    const field = document.activeElement;
+    // The pane's own hidden field would send the sign to the agent.
+    const typed = field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement;
+    if (typed && !field.closest(".xterm")) {
+      document.execCommand("insertText", false, holdSign);
+    }
+    holdSign = null;
+  }
+
+  /** The talk key comes up: the recording is heard, or dropped when the hold became a shortcut. */
+  function holdUp(drop: boolean) {
+    clearTimeout(holdWait);
+    holdWait = undefined;
+    holdSign = null;
+    if (!holdTalks) return;
+    holdTalks = false;
     if (!drop) return listen(false);
     listening = false;
     void opening?.then(mic.drop).catch((error) => console.warn("drop the recording", error));
@@ -504,8 +547,8 @@
       if (event.key === "Escape") editing = null;
       return;
     }
-    // Option is no sign, so it talks also from the talk bar.
-    optionDown(event);
+    // The talk key talks also from the talk bar. A short press of a sign key still types it.
+    holdDown(event);
     // The talk bar routes its own keys, and gives Odyn's shortcuts to `odyn`.
     // The search field of the left bar takes its own keys too.
     if (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement) {
@@ -536,7 +579,9 @@
 
   function onkeyup(event: KeyboardEvent) {
     if (event.key === "Control") endCycle();
-    if (event.key === "Alt") optionUp(false);
+    if (event.code !== talkKey.code) return;
+    typeHeld();
+    holdUp(false);
   }
 
   // A click must not leave the focus on a button: Enter or Space would press it again.
@@ -593,7 +638,7 @@
   {onkeydowncapture}
   {onkeyup}
   {onmousedown}
-  onblur={() => (endCycle(), optionUp(true), listen(false))}
+  onblur={() => (endCycle(), holdUp(true), listen(false))}
 />
 
 <!-- The layout of the mock. -->
@@ -656,7 +701,7 @@
         <button class="btn" onclick={() => (openId = null)}>Back</button>
         <AgentMeta {agent} />
       </header>
-    {:else if problem && (problem.retry ?? projectId) === projectId}
+    {:else if problem && (problem.project ?? projectId) === projectId}
       {@const retry = problem.retry}
       {@const fresh = agents.find((agent) => agent.id === problem?.fresh)}
       <div class="empty" role="alert">
@@ -667,6 +712,7 @@
         {#if fresh && fresh.status !== "running"}
           <button class="btn" onclick={() => restart(fresh, false)}>Start again</button>
         {/if}
+        <button class="btn" onclick={() => (problem = null)}>Close</button>
       </div>
     {/if}
     <!-- Every agent keeps one terminal, in its tile, so a hidden agent keeps its text. -->
@@ -691,6 +737,7 @@
           onresize={(cols, rows) => resized(agent.id, { cols, rows })}
           onreply={(data) => live.get(agent.id)?.session?.write(data)}
           ontitle={(title) => void titled(agent.id, title)}
+          onsuggest={(text) => agent.id === open?.id && (suggested = text)}
           onlink={(url) => openUrl(url).catch((error) => console.warn("open link", error))}
         />
       {/snippet}
@@ -714,11 +761,14 @@
       bind:this={talk}
       {platform}
       agents={here}
+      talkKey={talkKey.label}
       around={{ projects, open: open ?? null }}
       ondo={act}
       appCursor={() => (open && panes[open.id]?.appCursor()) ?? false}
       boxText={() => (open && running && panes[open.id]?.boxText()) || ""}
       target={open && running ? open.id : null}
+      project={project?.id ?? null}
+      suggestion={open && running ? suggested : ""}
       ontype={(id, bytes) => live.get(id)?.session?.write(bytes)}
       onsend={sendCommand}
       onkey={sendKeys}
@@ -728,7 +778,13 @@
       ontalk={listen}
     />
   </div>
-  {#if panel === "help"}<HelpPanel {platform} {talkKeys} onclose={() => (panel = null)} />{/if}
+  {#if panel === "help"}<HelpPanel
+      {platform}
+      {talkKeys}
+      {talkKey}
+      ontalkkey={setTalkKey}
+      onclose={() => (panel = null)}
+    />{/if}
   {#if listed}
     <WaitingPanel
       {waiting}

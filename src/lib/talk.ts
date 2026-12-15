@@ -51,7 +51,7 @@ export type Plan = {
 /** Enter for a command that Odyn does itself. */
 function own(found: Control, { projects, open }: Around): Plan {
   const plan = (to: string, does: string, act: Act): Plan => {
-    return { to, held: false, hint: `Enter ${does}. Esc cancels.`, send: null, odyn: true, act };
+    return { to, held: false, hint: `Enter ${does}.`, send: null, odyn: true, act };
   };
   if (found.do === "new") return plan("new agent", "starts a new agent", "new-agent");
   if (found.do === "next") return plan("next waiting", "opens the next that waits", "next-waiting");
@@ -91,7 +91,7 @@ export function plan(
   if (mine) return own(mine, around);
   const found = route(text, direct ? [] : agents);
   if (found.to === "open") {
-    return { to: null, held: false, hint: "Enter sends. Esc cancels.", send: { text, id: null } };
+    return { to: null, held: false, hint: "", send: { text, id: null } };
   }
   if (found.to === "unclear") {
     const hint = "Two agents fit this name. Change it.";
@@ -102,6 +102,5 @@ export function plan(
     const hint = `${name} does not run. Start it, or change the name.`;
     return { to: name, held: true, hint, send: null };
   }
-  const hint = `Enter sends to ${name}. Esc cancels.`;
-  return { to: name, held: false, hint, send: { text: found.text, id } };
+  return { to: name, held: false, hint: "", send: { text: found.text, id } };
 }
