@@ -1,13 +1,10 @@
 //! Core types and logic for Odyn, shared by the desktop app and the CLI.
 
 pub mod attention;
-pub mod audio;
-pub mod config;
 pub mod conversations;
 pub mod details;
 pub mod event;
 pub mod hooks;
-pub mod hotkey;
 pub mod id;
 pub mod launch;
 pub mod name;
@@ -18,7 +15,6 @@ pub mod pty;
 pub mod registry;
 pub mod session;
 pub mod socket;
-pub mod speech;
 pub mod status;
 pub mod statusline;
 pub mod store;
