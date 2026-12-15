@@ -286,22 +286,6 @@
       {#if pictureProblem}<span class="problem">{pictureProblem}</span>{/if}
     </div>
   {/if}
-  <button
-    id="mic"
-    type="button"
-    tabindex="-1"
-    aria-label="Hold {talkKey} to talk"
-    onmousedown={(event) => event.preventDefault()}
-    onpointerdown={() => ontalk(true)}
-    onpointerup={() => ontalk(false)}
-    onpointerleave={() => ontalk(false)}
-  >
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <rect x="6" y="1.5" width="4" height="8" rx="2" />
-      <path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5" />
-    </svg>
-    <span>Hold [{talkKey}]</span>
-  </button>
   {#if next.to}
     <!-- The "To" label of the mock's style sheet, also for what Odyn does itself. A press
          gives the text to the open agent. -->
@@ -334,6 +318,24 @@
     <span>{live ? "Listening. Release to finish." : "Transcribing."}</span>
   </div>
   <span id="hint" class:held={next.held}>{next.hint}</span>
+  <button
+    id="mic"
+    class:bare={Boolean(text)}
+    type="button"
+    title="Hold {talkKey} to talk"
+    tabindex="-1"
+    aria-label="Hold {talkKey} to talk"
+    onmousedown={(event) => event.preventDefault()}
+    onpointerdown={() => ontalk(true)}
+    onpointerup={() => ontalk(false)}
+    onpointerleave={() => ontalk(false)}
+  >
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <rect x="6" y="1.5" width="4" height="8" rx="2" />
+      <path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.5" />
+    </svg>
+    <span>Hold [{talkKey}]</span>
+  </button>
 </div>
 
 <style>
@@ -345,7 +347,7 @@
     align-items: flex-end;
     gap: 12px;
     min-height: 48px;
-    padding: 0 16px 0 6px;
+    padding: 0 6px 0 16px;
     background: var(--well);
     border: 1px solid var(--line);
   }
@@ -512,6 +514,15 @@
     background: var(--ink);
     color: var(--bg);
     font-weight: 600;
+  }
+  /* With text in the bar, the button is only its icon, and the text gets the width. */
+  #mic.bare {
+    width: 36px;
+    padding: 0;
+    justify-content: center;
+  }
+  #mic.bare span {
+    display: none;
   }
   .live #mic {
     background: var(--live);
