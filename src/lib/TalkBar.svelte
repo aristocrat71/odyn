@@ -33,6 +33,8 @@
     target: string | null;
     /** True while messages wait in the open agent's queue. Ctrl+Enter sends them now. */
     queued: boolean;
+    /** The open agent's background shells and agents, such as ["1 shell", "2 agents"]. */
+    background: string[];
     /** The prompt Claude Code suggests. → takes it into the empty bar. */
     suggestion: string;
     /** The open project, whose history ↑ and ↓ go through. */
@@ -61,12 +63,15 @@
     project,
     suggestion,
     queued,
+    background,
     ontype,
     live,
     busy,
     ontalk,
   }: Props = $props();
 
+  /** How long Claude Code gets to pick its count of background work before Enter opens it. */
+  const TASKS_WAIT = 120;
   /** How long Claude Code gets to queue a text before Ctrl+Enter sends its queue. */
   const QUEUE_WAIT = 150;
   /** How long Claude Code gets to complete a command after Tab. */
@@ -202,6 +207,13 @@
     if (input.scrollHeight) input.style.height = `${input.scrollHeight}px`;
   });
 
+  /** Opens Claude Code's view of its background work: ↓ picks the count, Enter opens it. The
+   * view takes the screen, and its keys come from the empty bar. */
+  function viewTasks() {
+    onkey(appCursor() ? "\x1bOB" : "\x1b[B");
+    setTimeout(() => onkey("\r"), TASKS_WAIT);
+  }
+
   /** → in the empty bar takes Claude Code's suggested prompt. */
   function suggestionKey(event: KeyboardEvent): boolean {
     const plain = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
@@ -286,8 +298,20 @@
   }
 </script>
 
-{#if queued}
-  <p id="queued">Hit Ctrl + Enter to send the message now</p>
+{#if queued || background.length}
+  <div id="above">
+    {#if background.length}
+      <span class="tasks">{background.join(" · ")} in the background</span>
+      <button
+        type="button"
+        class="view"
+        tabindex="-1"
+        onmousedown={(event) => event.preventDefault()}
+        onclick={viewTasks}>View</button
+      >
+    {/if}
+    {#if queued}<span class="queued">Hit Ctrl + Enter to send the message now</span>{/if}
+  </div>
 {/if}
 <!-- The talk bar of the mock. While the microphone records, it shows the mock's live state. -->
 <div id="talk" class:live class:busy={busy && !live}>
@@ -361,10 +385,28 @@
 </div>
 
 <style>
-  #queued {
+  /* Above the bar: the agent's background work, and the key for its queued messages. */
+  #above {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
     margin: 0 0 6px 16px;
     color: var(--dim);
     font-size: 12px;
+  }
+  .tasks {
+    color: var(--ink);
+  }
+  .view {
+    margin-left: -8px;
+    padding: 1px 8px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    color: var(--ink);
+  }
+  .view:hover {
+    border-color: var(--ink);
   }
   /* One line of text gives the mock's bar: 48px high, with everything centred. */
   #talk {

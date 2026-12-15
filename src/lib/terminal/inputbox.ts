@@ -61,3 +61,11 @@ export function queueHint(lines: string[], box: { from: number; to: number }): n
   }
   return below;
 }
+
+/** Claude Code's count of its background work, from the row under its box that offers to
+ * manage it: such as ["1 shell", "2 agents"]. Empty when nothing runs in the background. */
+export function backgroundTasks(lines: string[], box: { from: number; to: number }): string[] {
+  const row = lines.slice(box.to + 1).find((line) => /↓ to manage|to view tasks/.test(line));
+  const parts = row?.split("·").map((part) => part.trim()) ?? [];
+  return parts.filter((part) => /^\d+ [\p{L} ]+$/u.test(part));
+}

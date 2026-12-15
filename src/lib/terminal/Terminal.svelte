@@ -6,7 +6,7 @@
   import { WebLinksAddon } from "@xterm/addon-web-links";
   import { WebglAddon } from "@xterm/addon-webgl";
   import "@xterm/xterm/css/xterm.css";
-  import { coverEnd, inputBox, queueHint, suggestionOf } from "./inputbox";
+  import { backgroundTasks, coverEnd, inputBox, queueHint, suggestionOf } from "./inputbox";
   import { webUrl } from "./links";
   import { fontFamily, readTheme } from "./theme";
 
@@ -33,6 +33,8 @@
     onsuggest?: (text: string) => void;
     /** Claude Code shows, or no longer shows, that messages wait in its queue. */
     onqueue?: (queued: boolean) => void;
+    /** Claude Code's count of its background shells and agents changed. */
+    onbackground?: (tasks: string[]) => void;
   };
   let {
     active = true,
@@ -47,6 +49,7 @@
     ontitle,
     onsuggest,
     onqueue,
+    onbackground,
   }: Props = $props();
 
   // The mock's sizes: 13px for the open agent, 12px in a tile.
@@ -67,6 +70,8 @@
   let queueCover: HTMLDivElement | undefined;
   /** True while Claude Code's hint for its queued messages shows. */
   let queueShown = false;
+  /** Claude Code's count of its background work, such as ["1 shell"]. */
+  let tasks: string[] = [];
 
   export function write(data: string | Uint8Array) {
     term?.write(data);
@@ -194,6 +199,10 @@
     return queueShown;
   }
 
+  export function background() {
+    return tasks;
+  }
+
   function coverInputBox(t: Terminal) {
     const screen = t.element?.querySelector<HTMLElement>(".xterm-screen");
     if (!screen) return;
@@ -211,6 +220,10 @@
     queueCover.hidden = hint < 0;
     if (queueShown !== hint >= 0 && large) onqueue?.(hint >= 0);
     queueShown = hint >= 0;
+    // While its task view shows, Claude Code draws no box, and the count stays as it was.
+    const now = box ? backgroundTasks(lines, box) : tasks;
+    if (now.join() !== tasks.join() && large) onbackground?.(now);
+    tasks = now;
     if (!box) return;
     // xterm sets this height itself, so reading it costs no layout.
     const rowHeight = (parseFloat(screen.style.height) || screen.clientHeight) / t.rows;
