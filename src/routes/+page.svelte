@@ -52,9 +52,15 @@
   let agents = $state<Agent[]>([]);
   /** The agent that is open full screen. Null shows the wall. */
   let openId = $state<string | null>(null);
-  /** A sentence about something that failed. `retry`: the project to start a new agent in.
-   * `fresh`: the agent whose conversation could not be resumed, to start again. */
-  let problem = $state<{ sentence: string; retry?: string; fresh?: string } | null>(null);
+  /** A sentence about something that failed. `project`: the only one where it shows. `retry`:
+   * the project to start a new agent in. `fresh`: the agent whose conversation could not be
+   * resumed, to start again. */
+  let problem = $state<{
+    sentence: string;
+    project?: string;
+    retry?: string;
+    fresh?: string;
+  } | null>(null);
   /** Why nothing is saved now. It shows until the cause is gone. */
   let unsaved = $state<store.StoreProblem | null>(null);
   /** The project or agent whose name panel shows, and the element the panel hangs under. */
@@ -309,7 +315,7 @@
 
   /** Shows why a start failed, on the wall of the agent's project. `again` offers a new agent. */
   function fail(sentence: string, inProject: string, again = true, fresh?: string) {
-    problem = { sentence, retry: again ? inProject : undefined, fresh };
+    problem = { sentence, project: inProject, retry: again ? inProject : undefined, fresh };
     if (inProject === projectId) openId = null;
   }
 
@@ -376,6 +382,7 @@
     agents = agents.filter((agent) => agent.id !== id);
     recent = recent.filter((other) => other !== id);
     if (openId === id) openId = null;
+    if (problem?.fresh === id) problem = null;
   }
 
   /** The size of a new agent's terminal: that of the place where it will show. */
@@ -694,7 +701,7 @@
         <button class="btn" onclick={() => (openId = null)}>Back</button>
         <AgentMeta {agent} />
       </header>
-    {:else if problem && (problem.retry ?? projectId) === projectId}
+    {:else if problem && (problem.project ?? projectId) === projectId}
       {@const retry = problem.retry}
       {@const fresh = agents.find((agent) => agent.id === problem?.fresh)}
       <div class="empty" role="alert">
@@ -705,6 +712,7 @@
         {#if fresh && fresh.status !== "running"}
           <button class="btn" onclick={() => restart(fresh, false)}>Start again</button>
         {/if}
+        <button class="btn" onclick={() => (problem = null)}>Close</button>
       </div>
     {/if}
     <!-- Every agent keeps one terminal, in its tile, so a hidden agent keeps its text. -->
