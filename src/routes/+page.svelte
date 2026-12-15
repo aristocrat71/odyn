@@ -98,10 +98,13 @@
   const open = $derived(agents.find((agent) => agent.id === openId));
   /** The prompt that the open agent's Claude Code suggests, shown in the talk bar. */
   let suggested = $state("");
+  /** True while messages wait in the open agent's queue. */
+  let queued = $state(false);
   // An idle pane draws nothing new, so a switch reads its suggestion at once.
   $effect(() => {
     const id = open?.id;
     suggested = untrack(() => (id && panes[id]?.suggestion()) || "");
+    queued = untrack(() => Boolean(id && panes[id]?.queued()));
   });
   const running = $derived(open?.status === "running");
   /** The agents of every project that wait on the owner, newest first. */
@@ -738,6 +741,7 @@
           onreply={(data) => live.get(agent.id)?.session?.write(data)}
           ontitle={(title) => void titled(agent.id, title)}
           onsuggest={(text) => agent.id === open?.id && (suggested = text)}
+          onqueue={(on) => agent.id === open?.id && (queued = on)}
           onlink={(url) => openUrl(url).catch((error) => console.warn("open link", error))}
         />
       {/snippet}
@@ -769,6 +773,7 @@
       target={open && running ? open.id : null}
       project={project?.id ?? null}
       suggestion={open && running ? suggested : ""}
+      queued={Boolean(open && running && queued)}
       ontype={(id, bytes) => live.get(id)?.session?.write(bytes)}
       onsend={sendCommand}
       onkey={sendKeys}

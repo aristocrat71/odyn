@@ -46,3 +46,18 @@ export function suggestionOf(rows: { char: string; dim: boolean }[][]): string {
   const text = dim.replace(/\s+/g, " ").trim();
   return /^Try ".*"$/.test(text) ? "" : text;
 }
+
+/** Claude Code's hint for its queued messages names its key: Ctrl+X, then Ctrl+S. */
+const QUEUE_KEY = /ctrl\s*\+\s*x\s+ctrl\s*\+\s*s/i;
+/** How many rows above the box the queued messages and their hint can take. */
+const QUEUE_ROWS = 8;
+
+/** The row of Claude Code's hint for its queued messages, near its box. -1: no message waits.
+ * Text further up is the conversation, which can name the same keys. */
+export function queueHint(lines: string[], box: { from: number; to: number }): number {
+  const below = lines.findIndex((line, row) => row > box.to && QUEUE_KEY.test(line));
+  for (let row = box.from - 1; row >= Math.max(0, box.from - QUEUE_ROWS); row--) {
+    if (QUEUE_KEY.test(lines[row])) return row;
+  }
+  return below;
+}

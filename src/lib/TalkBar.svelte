@@ -31,6 +31,8 @@
     boxText: () => string;
     /** The open agent, whose box takes a "/" command while it is typed. */
     target: string | null;
+    /** True while messages wait in the open agent's queue. Ctrl+Enter sends them now. */
+    queued: boolean;
     /** The prompt Claude Code suggests. → takes it into the empty bar. */
     suggestion: string;
     /** The open project, whose history ↑ and ↓ go through. */
@@ -58,6 +60,7 @@
     target,
     project,
     suggestion,
+    queued,
     ontype,
     live,
     busy,
@@ -283,6 +286,9 @@
   }
 </script>
 
+{#if queued}
+  <p id="queued">Hit Ctrl + Enter to send the message now</p>
+{/if}
 <!-- The talk bar of the mock. While the microphone records, it shows the mock's live state. -->
 <div id="talk" class:live class:busy={busy && !live}>
   {#if pictures.length || pictureProblem}
@@ -355,6 +361,11 @@
 </div>
 
 <style>
+  #queued {
+    margin: 0 0 6px 16px;
+    color: var(--dim);
+    font-size: 12px;
+  }
   /* One line of text gives the mock's bar: 48px high, with everything centred. */
   #talk {
     border-radius: var(--radius-lg);

@@ -1,6 +1,6 @@
 // @ts-expect-error bun has the test runner built in, and its types are not installed
 import { expect, test } from "bun:test";
-import { coverEnd, inputBox, suggestionOf } from "./inputbox";
+import { coverEnd, inputBox, queueHint, suggestionOf } from "./inputbox";
 
 const COLS = 100;
 const RULE = "─".repeat(COLS);
@@ -81,4 +81,14 @@ test("the owner's own text and the placeholder of a new session are no suggestio
   expect(suggestionOf([row("fix the bug", false)])).toBe("");
   expect(suggestionOf([row('Try "edit pty.ts to…"', true)])).toBe("");
   expect(suggestionOf([row("", true)])).toBe("");
+});
+
+test("Claude Code's hint for queued messages is found near its box, not in the conversation", () => {
+  const old = "  Press ctrl+x ctrl+s to send queued messages now";
+  const lines = [old, "● Working…", "  > fix the tests", "  ctrl+x ctrl+s to send now", RULE, "❯ ", RULE];
+  expect(queueHint(lines, { from: 4, to: 6 })).toBe(3);
+  // Far above the box, the same words are part of the conversation.
+  const far = [old, ...Array(9).fill(""), RULE, "❯ ", RULE];
+  expect(queueHint(far, { from: 10, to: 12 })).toBe(-1);
+  expect(queueHint(["● Done.", RULE, "❯ ", RULE], { from: 1, to: 3 })).toBe(-1);
 });
