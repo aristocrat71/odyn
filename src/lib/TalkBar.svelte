@@ -507,9 +507,8 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    align-self: flex-start;
+    align-self: center;
     height: 36px;
-    margin-top: 5px;
     padding: 0 14px;
     background: var(--ink);
     color: var(--bg);
