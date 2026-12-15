@@ -220,8 +220,8 @@
     queueCover.hidden = hint < 0;
     if (queueShown !== hint >= 0 && large) onqueue?.(hint >= 0);
     queueShown = hint >= 0;
-    // While its task view shows, Claude Code draws no box, and the count stays as it was.
-    const now = box ? backgroundTasks(lines, box) : tasks;
+    // While its task view shows, Claude Code draws no box, and nothing is counted.
+    const now = box ? backgroundTasks(lines, box) : [];
     if (now.join() !== tasks.join() && large) onbackground?.(now);
     tasks = now;
     if (!box) return;

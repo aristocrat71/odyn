@@ -393,13 +393,17 @@
 
 <style>
   /* Above the bar, one centred row: the agent's background work on the left, and the key
-     for its queued messages on the right. */
+     for its queued messages on the right. It lies over the pane's covered input box, so the
+     pane keeps its size: a resize makes Claude Code draw its whole screen again. */
   #above {
+    position: absolute;
+    right: 20px;
+    bottom: calc(100% + 10px);
+    left: 20px;
     display: flex;
     align-items: center;
     gap: 12px;
     min-height: 30px;
-    margin: 0 4px 10px;
     color: var(--dim);
     font-size: 12px;
   }

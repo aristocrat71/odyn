@@ -907,6 +907,7 @@
     font: 12px var(--mono);
   }
   #dock {
+    position: relative;
     grid-column: 2;
     padding: 10px 16px;
     background: var(--bg);
