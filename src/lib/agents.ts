@@ -91,20 +91,23 @@ export function shortCount(n: number): string {
   return `${Number((n / 1_000_000).toFixed(1))}M`;
 }
 
-/** The context use, with the tokens and the window when Claude Code gives them. */
+/** The context use. With the tokens and the window, the percent is theirs: Claude Code can
+ * measure its own against a smaller window, the one at which it compacts. */
 function contextUse({ context, tokens, window }: Details) {
-  const count = tokens != null && window ? ` (${shortCount(tokens)}/${shortCount(window)})` : "";
-  return `${context ?? 0}%${count} context`;
+  if (tokens == null || !window) return { used: context ?? 0, count: "" };
+  const used = Math.min(100, Math.round((tokens * 100) / window));
+  return { used, count: ` (${shortCount(tokens)}/${shortCount(window)})` };
 }
 
 /** The line of small values under an agent. The folder is not shown. */
 export function meta(agent: Agent) {
   const details = agent.details;
   if (!details) return { branch: null, fullBranch: null, model: null, context: null, high: false };
-  const used = details.context ?? 0;
+  const { used, count } = contextUse(details);
   const { branch: fullBranch, model } = details;
   const branch = fullBranch && shortBranch(fullBranch);
-  return { branch, fullBranch, model, context: contextUse(details), high: used >= HIGH };
+  const context = `${used}%${count} context`;
+  return { branch, fullBranch, model, context, high: used >= HIGH };
 }
 
 /** The status glyphs of the mock. A ring is an agent that runs with no turn in progress. */
