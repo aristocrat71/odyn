@@ -301,16 +301,23 @@
 {#if queued || background.length}
   <div id="above">
     {#if background.length}
-      <span class="tasks">{background.join(" · ")} in the background</span>
       <button
         type="button"
-        class="view"
+        class="tasks"
         tabindex="-1"
         onmousedown={(event) => event.preventDefault()}
-        onclick={viewTasks}>View</button
+        onclick={viewTasks}
       >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M8 2.5 14 5.5 8 8.5 2 5.5Z" />
+          <path d="M2 8.5l6 3 6-3M2 11.5l6 3 6-3" />
+        </svg>
+        View background tasks ({background.join(", ")})
+      </button>
     {/if}
-    {#if queued}<span class="queued">Hit Ctrl + Enter to send the message now</span>{/if}
+    {#if queued}
+      <span class="queued">Hit <kbd>Ctrl + Enter</kbd> to send the message now</span>
+    {/if}
   </div>
 {/if}
 <!-- The talk bar of the mock. While the microphone records, it shows the mock's live state. -->
@@ -385,28 +392,49 @@
 </div>
 
 <style>
-  /* Above the bar: the agent's background work, and the key for its queued messages. */
+  /* Above the bar, one centred row: the agent's background work on the left, and the key
+     for its queued messages on the right. */
   #above {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 6px 14px;
-    margin: 0 0 6px 16px;
+    gap: 12px;
+    min-height: 30px;
+    margin: 0 4px 10px;
     color: var(--dim);
     font-size: 12px;
   }
   .tasks {
-    color: var(--ink);
-  }
-  .view {
-    margin-left: -8px;
-    padding: 1px 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 30px;
+    padding: 0 12px;
+    background: var(--well);
     border: 1px solid var(--line);
     border-radius: var(--radius);
     color: var(--ink);
+    font-weight: 500;
   }
-  .view:hover {
+  .tasks:hover {
     border-color: var(--ink);
+  }
+  .tasks svg {
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+  }
+  .queued {
+    margin-left: auto;
+  }
+  kbd {
+    padding: 2px 6px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    color: var(--ink);
+    font: inherit;
   }
   /* One line of text gives the mock's bar: 48px high, with everything centred. */
   #talk {
