@@ -1,7 +1,5 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
-  import type { Named } from "$lib/route";
-  import { plan, type Act, type Around } from "$lib/talk";
   import { isImagePaste, routeKey } from "$lib/terminal/keys";
   import * as pictureFiles from "$lib/pictures";
   import { kept, nextNumber, pieces, tag, thumbnail, type Piece, type Picture } from "$lib/pictures";
@@ -11,14 +9,8 @@
 
   type Props = {
     platform: Platform;
-    /** The agents of the open project. A command can name one of them. */
-    agents: Named[];
-    /** The projects and the open agent. A command for Odyn can name them. */
-    around: Around;
-    /** The owner pressed Enter on a command for Odyn itself. */
-    ondo: (act: Act) => void;
-    /** The owner pressed Enter: send the command, with its pictures. `id` null: to the open agent. */
-    onsend: (parts: Piece[], id: string | null) => void;
+    /** The owner pressed Enter: send the text, with its pictures, to the open agent. */
+    onsend: (parts: Piece[]) => void;
     /** A key that goes to the session even from here, as bytes. */
     onkey: (bytes: string) => void;
     /** A shortcut of Odyn that also works from here, such as ⌃Tab. */
@@ -42,9 +34,6 @@
   };
   let {
     platform,
-    agents,
-    around,
-    ondo,
     onsend,
     onkey,
     onodyn,
@@ -67,8 +56,6 @@
   let text = $state("");
   let input: HTMLTextAreaElement;
   /** True after the owner chose the open agent for a text that names another one. */
-  let direct = $state(false);
-  const next = $derived(plan({ text }, agents, direct, around));
   let pictures = $state<Picture[]>([]);
   let pictureProblem = $state<string | null>(null);
   // A picture goes when its tag leaves the text, and its thumbnail leaves memory.
@@ -77,10 +64,6 @@
     if (left.length === pictures.length) return;
     for (const picture of pictures) if (!left.includes(picture)) URL.revokeObjectURL(picture.url);
     pictures = left;
-  });
-  // That choice is for one text only.
-  $effect(() => {
-    if (!text.trim()) direct = false;
   });
 
   let history: string[] = [];
@@ -214,7 +197,7 @@
     } else if (action === "submit-now") {
       // Ctrl+Enter: Claude Code sends its queued messages now, with the bar's text last.
       if (!text) onkey(SEND_QUEUED);
-      else if (submit() === "open") setTimeout(() => onkey(SEND_QUEUED), QUEUE_WAIT);
+      else if (submit()) setTimeout(() => onkey(SEND_QUEUED), QUEUE_WAIT);
     } else if (action === "clear") {
       text = "";
       browse = null;
@@ -224,18 +207,13 @@
     }
   }
 
-  /** Enter: Odyn does the command, or the text goes to its agent. "open": to the open one. */
-  function submit(): "open" | "other" | null {
-    if (next.act === undefined && !next.send) return null;
+  /** Enter: the text goes to the open agent. False when the bar has no text. */
+  function submit(): boolean {
+    if (!text.trim()) return false;
     remember(text);
-    let to: "open" | "other" | null = null;
-    if (next.act !== undefined) ondo(next.act);
-    else if (next.send) {
-      onsend(pieces(next.send.text, pictures), next.send.id);
-      to = next.send.id === null ? "open" : "other";
-    }
+    onsend(pieces(text, pictures));
     text = "";
-    return to;
+    return true;
   }
 
   // A text field cannot hold a picture. It goes to a file, and its tag into the text.
@@ -315,20 +293,6 @@
       {#if pictureProblem}<span class="problem">{pictureProblem}</span>{/if}
     </div>
   {/if}
-  {#if next.to}
-    <!-- The "To" label of the mock's style sheet, also for what Odyn does itself. A press
-         gives the text to the open agent. -->
-    <button
-      id="to"
-      type="button"
-      tabindex="-1"
-      class:held={next.held}
-      title="Send it to the open agent instead"
-      onclick={() => ((direct = true), input.focus())}
-    >
-      <span class="lbl">{next.odyn ? "Odyn" : "To"}</span><b>{next.to}</b>
-    </button>
-  {/if}
   <textarea
     id="cmd"
     rows="1"
@@ -342,7 +306,6 @@
     {onpaste}
     oninput={() => (browse = null)}
   ></textarea>
-  <span id="hint" class:held={next.held}>{next.hint}</span>
 </div>
 
 <style>
@@ -451,26 +414,6 @@
     border-color: var(--accent);
     box-shadow: 0 0 0 1px var(--accent);
   }
-  #to {
-    flex: none;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    height: 46px;
-    white-space: nowrap;
-  }
-  #to .lbl {
-    color: var(--dim);
-    font-size: 12px;
-  }
-  #to b {
-    font-size: 16px;
-    font-weight: 700;
-  }
-  .held b,
-  #hint.held {
-    color: var(--wait);
-  }
   #cmd {
     flex: 1;
     min-width: 0;
@@ -487,17 +430,5 @@
   }
   #cmd::placeholder {
     color: var(--dim);
-  }
-  #hint {
-    flex: none;
-    color: var(--dim);
-    font-size: 12px;
-    line-height: 46px;
-    white-space: nowrap;
-  }
-  @media (max-width: 760px) {
-    #hint {
-      display: none;
-    }
   }
 </style>

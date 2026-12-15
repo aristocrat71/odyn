@@ -11,7 +11,6 @@
   import Wall from "$lib/Wall.svelte";
   import { agentOf, fullName, glyph, startLabel, statusLabel, type Agent } from "$lib/agents";
   import { nextWaiting, waitingList } from "$lib/attention";
-  import type { Act } from "$lib/talk";
   import { listConversations, type Conversation } from "$lib/search";
   import { send as sendPieces, type Piece } from "$lib/pictures";
   import { isOwnerNamed, keepTopic, markOwnerNamed, nameChoices } from "$lib/title";
@@ -157,13 +156,6 @@
     if ("cycle" in action) return cycleAgents(action.cycle);
     const wanted = projects[action.project];
     if (wanted) show(wanted.id);
-  }
-
-  /** A command for Odyn from the talk bar. It does what the keys and the buttons do. */
-  function act(action: Act) {
-    if (typeof action === "object" && "open" in action) return openAgent(action.open);
-    if (typeof action === "object" && "close" in action) return close(action.close);
-    odyn(action);
   }
 
   /** Asks for a folder and opens it as a project. False when no project was added. */
@@ -394,15 +386,15 @@
     panes[open.id]?.scrollToBottom();
   }
 
-  /** Sends a command to the open agent, or to a named one of the open project. That one
-   * gets the text where it is: no other agent opens. */
-  function sendCommand(parts: Piece[], named: string | null) {
-    const to = named === null ? open : here.find((agent) => agent.id === named);
-    if (!open || !running || to?.status !== "running") return;
+  /** Sends the talk bar's text, with its pictures, to the open agent. */
+  function sendCommand(parts: Piece[]) {
+    if (!open || !running) return;
+    const to = open;
     const session = live.get(to.id)?.session;
     if (session) void sendPieces(session, parts, () => panes[to.id]?.boxText() ?? "");
     panes[to.id]?.scrollToBottom();
   }
+
 
   /** Puts the keys in the talk bar, unless the owner types in another field or a panel. */
   function focusTalk() {
@@ -626,9 +618,6 @@
     <TalkBar
       bind:this={talk}
       {platform}
-      agents={here}
-      around={{ projects, open: open ?? null }}
-      ondo={act}
       appCursor={() => (open && panes[open.id]?.appCursor()) ?? false}
       boxText={() => (open && running && panes[open.id]?.boxText()) || ""}
       target={open && running ? open.id : null}

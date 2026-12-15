@@ -10,7 +10,7 @@
 
 - A wall of agents. Each project has a tab, and each agent is a tile running the real Claude Code. Open a tile to work with it full screen.
 - Status at a glance. Each agent shows if it is working, waiting for you, or done, with its branch, model and context use.
-- One bar for every agent. Type to the open agent, or start with an agent's name to send it there.
+- One bar for every agent. What you type goes to the open agent.
 - Claude Code's keys still work. `/` commands, `@` files, pasted pictures, history, and ⌃Enter for queued messages.
 - Nothing is lost on restart. Odyn remembers your projects and agents, and resumes each conversation where it stopped.
 
