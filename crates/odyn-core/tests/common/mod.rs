@@ -15,7 +15,7 @@ pub fn kinds() -> Vec<(&'static str, EventKind)> {
         (
             "prompt_submitted",
             EventKind::PromptSubmitted {
-                source: InputSource::Voice,
+                source: InputSource::Keyboard,
             },
         ),
         (

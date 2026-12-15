@@ -3,7 +3,6 @@
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import AgentMeta from "$lib/AgentMeta.svelte";
-  import HelpPanel from "$lib/HelpPanel.svelte";
   import NamePanel from "$lib/NamePanel.svelte";
   import Rail from "$lib/Rail.svelte";
   import Tabs from "$lib/Tabs.svelte";
@@ -12,9 +11,6 @@
   import Wall from "$lib/Wall.svelte";
   import { agentOf, fullName, glyph, startLabel, statusLabel, type Agent } from "$lib/agents";
   import { nextWaiting, waitingList } from "$lib/attention";
-  import * as hotkey from "$lib/hotkey";
-  import type { Act } from "$lib/talk";
-  import * as mic from "$lib/mic";
   import { listConversations, type Conversation } from "$lib/search";
   import { send as sendPieces, type Piece } from "$lib/pictures";
   import { isOwnerNamed, keepTopic, markOwnerNamed, nameChoices } from "$lib/title";
@@ -24,7 +20,6 @@
   import { begin, step, target, touch, type Cycle } from "$lib/mru";
   import { drawsWithWebgl, tileSize, type Size } from "$lib/wall";
   import { platformOf, routeKey, type OdynAction } from "$lib/terminal/keys";
-  import { isModifier, isTalkKey, keepTalkKey, savedTalkKey, type TalkKey } from "$lib/talkkey";
   import * as pty from "$lib/terminal/pty";
 
   const platform = platformOf(navigator.platform);
@@ -34,9 +29,6 @@
     "not-runnable":
       "Claude Code did not start: your login shell found a claude command, but could not run it.",
   };
-
-  /** A transcript that takes longer than this many ms shows "Transcribing." in the talk bar. */
-  const SLOW = 200;
 
   const RESUME_FAILED = (name: string) =>
     `Claude Code could not resume the conversation of ${name}. Its terminal shows the reason: the conversation may no longer exist. You can start a new conversation in ${name}.`;
@@ -65,20 +57,8 @@
   let unsaved = $state<store.StoreProblem | null>(null);
   /** The project or agent whose name panel shows, and the element the panel hangs under. */
   let editing = $state<{ kind: "project" | "agent"; id: string; anchor: HTMLElement } | null>(null);
-  /** The panel that shows under the tab bar: the shortcuts, or the agents that wait. */
-  let panel = $state<"help" | "waiting" | null>(null);
-  /** True while the talk key or the talk button is held, and the microphone records. */
-  let listening = $state(false);
-  /** The microphone of the hold that runs now. It is open when this is done. */
-  let opening: Promise<void> | null = null;
-  /** True from the release of the talk key until its text is there. No new hold starts then. */
-  let hearing = false;
-  /** True when that takes long enough to see, as at the first use, when the model loads. */
-  let transcribing = $state(false);
-  /** Why the last hold gave no text. */
-  let unheard = $state<string | null>(null);
-  /** The keys of the talk hotkey, while Odyn holds them. The help panel lists them. */
-  let talkKeys = $state<string | null>(null);
+  /** The panel that shows under the tab bar: the agents that wait. */
+  let panel = $state<"waiting" | null>(null);
   /** True after the owner asked to remove a project that has agents. */
   let confirming = $state(false);
   /** The agents that were open, the last one first. ⌃Tab walks through them. */
@@ -176,13 +156,6 @@
     if ("cycle" in action) return cycleAgents(action.cycle);
     const wanted = projects[action.project];
     if (wanted) show(wanted.id);
-  }
-
-  /** A command for Odyn from the talk bar. It does what the keys and the buttons do. */
-  function act(action: Act) {
-    if (typeof action === "object" && "open" in action) return openAgent(action.open);
-    if (typeof action === "object" && "close" in action) return close(action.close);
-    odyn(action);
   }
 
   /** Asks for a folder and opens it as a project. False when no project was added. */
@@ -413,115 +386,15 @@
     panes[open.id]?.scrollToBottom();
   }
 
-  /** Sends a command to the open agent, or to a named one of the open project. That one
-   * gets the text where it is: no other agent opens. */
-  function sendCommand(parts: Piece[], named: string | null) {
-    const to = named === null ? open : here.find((agent) => agent.id === named);
-    if (!open || !running || to?.status !== "running") return;
+  /** Sends the talk bar's text, with its pictures, to the open agent. */
+  function sendCommand(parts: Piece[]) {
+    if (!open || !running) return;
+    const to = open;
     const session = live.get(to.id)?.session;
     if (session) void sendPieces(session, parts, () => panes[to.id]?.boxText() ?? "");
     panes[to.id]?.scrollToBottom();
   }
 
-  /** The talk key or button goes down or up. The app records in between, and then hears. */
-  function listen(on: boolean) {
-    if (on === listening || (on && (!running || hearing))) return;
-    listening = on;
-    const failed = (error: unknown) => {
-      listening = false;
-      unheard = String(error);
-    };
-    if (on) {
-      unheard = null;
-      opening = mic.start();
-      return void opening.catch(failed);
-    }
-    if (!opening) return;
-    hearing = true;
-    let slow: ReturnType<typeof setTimeout> | undefined;
-    const settle = () => {
-      clearTimeout(slow);
-      hearing = transcribing = false;
-    };
-    // A fast release waits until the microphone is open, so the app can count it as a tap.
-    const heard = opening.then(() => {
-      slow = setTimeout(() => (transcribing = true), SLOW);
-      return mic.stop();
-    });
-    const shown = heard.then((take) => {
-      settle();
-      if (take.kind !== "text") return;
-      if (!take.text.trim()) unheard = "Odyn heard no words. Say it again, or type.";
-      // The text is for the agent that is open. On the wall there is no bar to show it.
-      else if (running) void talk?.hear(take.text);
-    });
-    void shown.catch((error) => (settle(), failed(error)));
-  }
-
-  /** Option must be held alone this long before recording starts, so a quick ⌥ shortcut is no talk. */
-  const HOLD = 250;
-  let talkKey = $state(savedTalkKey());
-  let holdWait: ReturnType<typeof setTimeout> | undefined;
-  /** The sign of a talk key that types one, until the hold is long enough to talk. */
-  let holdSign: string | null = null;
-  /** True while a hold of the talk key records. */
-  let holdTalks = false;
-
-  function setTalkKey(key: TalkKey) {
-    talkKey = key;
-    keepTalkKey(key);
-  }
-
-  /** A key goes down. The talk key alone begins a hold, and any other key ends it unheard. */
-  function holdDown(event: KeyboardEvent) {
-    if (!isTalkKey(event, talkKey)) {
-      typeHeld();
-      return holdUp(true);
-    }
-    // A key that types waits: a short press types its sign at the release.
-    if (!isModifier(talkKey)) event.preventDefault();
-    if (event.repeat || holdWait || holdTalks) return;
-    holdSign = isModifier(talkKey) ? null : event.key;
-    holdWait = setTimeout(() => {
-      holdWait = undefined;
-      holdSign = null;
-      listen(true);
-      holdTalks = listening;
-    }, HOLD);
-  }
-
-  /** A press too short to talk types the key's sign where the cursor is. */
-  function typeHeld() {
-    if (!holdWait || !holdSign) return;
-    const field = document.activeElement;
-    // The pane's own hidden field would send the sign to the agent.
-    const typed = field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement;
-    if (typed && !field.closest(".xterm")) {
-      document.execCommand("insertText", false, holdSign);
-    }
-    holdSign = null;
-  }
-
-  /** The talk key comes up: the recording is heard, or dropped when the hold became a shortcut. */
-  function holdUp(drop: boolean) {
-    clearTimeout(holdWait);
-    holdWait = undefined;
-    holdSign = null;
-    if (!holdTalks) return;
-    holdTalks = false;
-    if (!drop) return listen(false);
-    listening = false;
-    void opening?.then(mic.drop).catch((error) => console.warn("drop the recording", error));
-  }
-
-  /** The talk hotkey goes down or up, in any app. Odyn comes to the front and listens. */
-  function hotkeyed({ down, front }: hotkey.Press) {
-    if (!down) return listen(false);
-    const to = hotkey.route(front, open ? { name: open.name, running } : null);
-    if (to.raise) hotkey.raise().catch((error) => console.warn("come to the front", error));
-    if (to.record) listen(true);
-    else unheard = to.say;
-  }
 
   /** Puts the keys in the talk bar, unless the owner types in another field or a panel. */
   function focusTalk() {
@@ -539,11 +412,6 @@
     wasWorking = working;
   });
 
-  // The recording ends when its agent stops or leaves the screen.
-  $effect(() => {
-    if (!running) listen(false);
-  });
-
   // Keys pressed outside the talk bar. On the wall no agent is open, so no key goes to one.
   function onkeydown(event: KeyboardEvent) {
     // The release of ⌃ can go to another window. The next key without ⌃ ends the walk.
@@ -553,8 +421,6 @@
       if (event.key === "Escape") editing = null;
       return;
     }
-    // The talk key talks also from the talk bar. A short press of a sign key still types it.
-    holdDown(event);
     // The talk bar routes its own keys, and gives Odyn's shortcuts to `odyn`.
     // The search field of the left bar takes its own keys too.
     if (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement) {
@@ -575,9 +441,9 @@
     else if (typeof action === "object") sendKeys(action.send);
   }
 
-  // Esc closes the help panel or the waiting list first. It does not go on to the talk bar or to the agent.
+  // Esc closes the waiting list first. It does not go on to the talk bar or to the agent.
   function onkeydowncapture(event: KeyboardEvent) {
-    if (!(panel === "help" || listed) || event.key !== "Escape") return;
+    if (!listed || event.key !== "Escape") return;
     panel = null;
     event.preventDefault();
     event.stopPropagation();
@@ -585,9 +451,6 @@
 
   function onkeyup(event: KeyboardEvent) {
     if (event.key === "Control") endCycle();
-    if (event.code !== talkKey.code) return;
-    typeHeld();
-    holdUp(false);
   }
 
   // A click must not leave the focus on a button: Enter or Space would press it again.
@@ -629,12 +492,7 @@
       const agent = agents.find((agent) => agent.id === id);
       if (agent) agent.resumable = true;
     });
-    void hotkey.info().then((known) => {
-      talkKeys = known.label;
-      unheard ??= known.problem;
-    });
-    const talking = hotkey.onPress(hotkeyed);
-    const all = [listening, watching, reporting, detailing, resuming, talking];
+    const all = [listening, watching, reporting, detailing, resuming];
     return () => all.forEach((on) => void on.then((unlisten) => unlisten()));
   });
 </script>
@@ -644,7 +502,7 @@
   {onkeydowncapture}
   {onkeyup}
   {onmousedown}
-  onblur={() => (endCycle(), holdUp(true), listen(false))}
+  onblur={endCycle}
 />
 
 <!-- The layout of the mock. -->
@@ -665,9 +523,7 @@
     {projects}
     {agents}
     {platform}
-    help={panel === "help"}
     openId={projectId}
-    onhelp={() => (panel = panel === "help" ? null : "help")}
     waiting={waiting.length}
     {listed}
     onlist={() => (panel = listed ? null : "waiting")}
@@ -682,12 +538,6 @@
         {#if unsaved.unreadable}
           <button class="btn" onclick={setAside}>Set the file aside</button>
         {/if}
-      </div>
-    {/if}
-    {#if unheard}
-      <div class="note" role="alert">
-        <p>{unheard}</p>
-        <button class="btn" onclick={() => (unheard = null)}>Close</button>
       </div>
     {/if}
     {#if open}
@@ -768,10 +618,6 @@
     <TalkBar
       bind:this={talk}
       {platform}
-      agents={here}
-      talkKey={talkKey.label}
-      around={{ projects, open: open ?? null }}
-      ondo={act}
       appCursor={() => (open && panes[open.id]?.appCursor()) ?? false}
       boxText={() => (open && running && panes[open.id]?.boxText()) || ""}
       target={open && running ? open.id : null}
@@ -783,18 +629,8 @@
       onsend={sendCommand}
       onkey={sendKeys}
       onodyn={odyn}
-      live={listening}
-      busy={transcribing}
-      ontalk={listen}
     />
   </div>
-  {#if panel === "help"}<HelpPanel
-      {platform}
-      {talkKeys}
-      {talkKey}
-      ontalkkey={setTalkKey}
-      onclose={() => (panel = null)}
-    />{/if}
   {#if listed}
     <WaitingPanel
       {waiting}

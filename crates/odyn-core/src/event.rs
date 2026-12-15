@@ -61,8 +61,6 @@ pub enum EventKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum InputSource {
-    /// Spoken by the owner and transcribed by Odyn.
-    Voice,
     /// Typed into the pane.
     Keyboard,
     /// Sent with the `odyn` CLI.

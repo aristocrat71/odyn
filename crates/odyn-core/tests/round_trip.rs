@@ -47,7 +47,7 @@ fn empty_optional_fields_survive_a_round_trip() {
 
 #[test]
 fn every_small_enum_value_survives_a_round_trip() {
-    for source in [InputSource::Voice, InputSource::Keyboard, InputSource::Cli] {
+    for source in [InputSource::Keyboard, InputSource::Cli] {
         assert_eq!(round_trip(&source), source);
     }
     for reason in [

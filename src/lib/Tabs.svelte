@@ -8,9 +8,6 @@
     /** The agents of every project, for the counts on the tabs. */
     agents: Agent[];
     platform: Platform;
-    /** True while the help panel shows. */
-    help: boolean;
-    onhelp: () => void;
     /** How many agents wait on the owner, in all projects. */
     waiting: number;
     /** True while the list of waiting agents shows. */
@@ -23,8 +20,7 @@
     /** The owner asks to rename or remove a project: a double click or a right click. */
     onedit: (id: string, tab: HTMLElement) => void;
   };
-  let { projects, agents, platform, help, openId, onopen, onadd, onhelp, onedit, ...list }: Props =
-    $props();
+  let { projects, agents, platform, openId, onopen, onadd, onedit, ...list }: Props = $props();
 
   /** The tab whose hover text shows, and where the text goes. */
   let tip = $state<{ id: string; left: number; top: number } | null>(null);
@@ -105,13 +101,6 @@
         <span class="st waiting" aria-hidden="true"></span>{list.waiting}
       </button>
     {/if}
-    <button
-      class="ib"
-      aria-label="Keys and settings"
-      aria-controls="help"
-      aria-expanded={help}
-      onclick={onhelp}>?</button
-    >
   </div>
 </div>
 {#if tip && tipped}
