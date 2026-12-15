@@ -24,6 +24,10 @@
     $props();
 
   let grid: HTMLDivElement;
+  const mine = $derived(agents.filter((agent) => agent.project === projectId));
+  const active = $derived(mine.filter((agent) => agent.status === "running").length);
+  /** With a stopped agent, the wall has two sections: the active agents, then the stopped. */
+  const split = $derived(openId === null && active < mine.length);
   let last: string | null = null;
 
   function start(event: MouseEvent, agent: Agent) {
@@ -40,8 +44,14 @@
   });
 </script>
 
-<!-- The wall of the mock. An open agent is its own tile, made as large as the main area. -->
+<!-- The wall of the mock. An open agent is its own tile, made as large as the main area.
+     The sections only reorder the tiles: a tile that moves keeps its terminal. -->
 <div class="grid" class:staged={openId !== null} bind:this={grid}>
+  {#if split}
+    <h2 class="sec" style:order="0">Active</h2>
+    {#if !active}<p class="none" style:order="1">No active agents.</p>{/if}
+    <h2 class="sec stopped" style:order="2">Stopped</h2>
+  {/if}
   {#each agents as agent (agent.id)}
     {@const name = agent.name}
     {@const shown = view(agent, projectId, openId)}
@@ -51,6 +61,7 @@
       class:large={shown === "large"}
       hidden={shown === "hidden"}
       data-id={agent.id}
+      style:order={agent.status === "running" ? 1 : 3}
       aria-label="Agent {name}"
       onclick={() => shown === "tile" && onopen(agent.id)}
     >
@@ -88,7 +99,7 @@
     </article>
   {/each}
 </div>
-{#if openId === null && !agents.some((agent) => agent.project === projectId)}
+{#if openId === null && !mine.length}
   {@render empty()}
 {/if}
 
@@ -102,6 +113,18 @@
     display: flex;
     flex: 1;
     min-height: 0;
+  }
+  /* A section's heading takes a whole row of the grid. */
+  .sec,
+  .none {
+    grid-column: 1 / -1;
+    margin: 0;
+    color: var(--dim);
+    font-size: 12px;
+    font-weight: 400;
+  }
+  .sec.stopped {
+    margin-top: 14px;
   }
   .tile {
     border-radius: var(--radius-lg);
