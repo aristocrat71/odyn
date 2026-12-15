@@ -1,6 +1,6 @@
 // @ts-expect-error bun has the test runner built in, and its types are not installed
 import { expect, test } from "bun:test";
-import { coverEnd, inputBox, suggestionOf } from "./inputbox";
+import { backgroundTasks, coverEnd, inputBox, queueHint, suggestionOf } from "./inputbox";
 
 const COLS = 100;
 const RULE = "─".repeat(COLS);
@@ -81,4 +81,24 @@ test("the owner's own text and the placeholder of a new session are no suggestio
   expect(suggestionOf([row("fix the bug", false)])).toBe("");
   expect(suggestionOf([row('Try "edit pty.ts to…"', true)])).toBe("");
   expect(suggestionOf([row("", true)])).toBe("");
+});
+
+test("Claude Code's hint for queued messages is found near its box, not in the conversation", () => {
+  const old = "  Press ctrl+x ctrl+s to send queued messages now";
+  const lines = [old, "● Working…", "  > fix the tests", "  ctrl+x ctrl+s to send now", RULE, "❯ ", RULE];
+  expect(queueHint(lines, { from: 4, to: 6 })).toBe(3);
+  // Far above the box, the same words are part of the conversation.
+  const far = [old, ...Array(9).fill(""), RULE, "❯ ", RULE];
+  expect(queueHint(far, { from: 10, to: 12 })).toBe(-1);
+  expect(queueHint(["● Done.", RULE, "❯ ", RULE], { from: 1, to: 3 })).toBe(-1);
+});
+
+test("Claude Code's count of its background work comes from the row under its box", () => {
+  const box = { from: 0, to: 2 };
+  const status = "  ╭─ ~/Projects/odyn   main  Opus 5.5";
+  const one = [RULE, "❯ ", RULE, status, "  ⏵⏵ auto mode on · 1 shell · ↓ to manage"];
+  expect(backgroundTasks(one, box)).toEqual(["1 shell"]);
+  const two = [RULE, "❯ ", RULE, "  2 shells · 1 agent · enter to view tasks"];
+  expect(backgroundTasks(two, box)).toEqual(["2 shells", "1 agent"]);
+  expect(backgroundTasks([RULE, "❯ ", RULE, "  ⏵⏵ auto mode on"], box)).toEqual([]);
 });

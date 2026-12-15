@@ -6,7 +6,7 @@
   import { WebLinksAddon } from "@xterm/addon-web-links";
   import { WebglAddon } from "@xterm/addon-webgl";
   import "@xterm/xterm/css/xterm.css";
-  import { coverEnd, inputBox, suggestionOf } from "./inputbox";
+  import { backgroundTasks, coverEnd, inputBox, queueHint, suggestionOf } from "./inputbox";
   import { webUrl } from "./links";
   import { fontFamily, readTheme } from "./theme";
 
@@ -31,6 +31,10 @@
     ontitle?: (title: string) => void;
     /** The prompt that Claude Code suggests in its box changed. "" when there is none. */
     onsuggest?: (text: string) => void;
+    /** Claude Code shows, or no longer shows, that messages wait in its queue. */
+    onqueue?: (queued: boolean) => void;
+    /** Claude Code's count of its background shells and agents changed. */
+    onbackground?: (tasks: string[]) => void;
   };
   let {
     active = true,
@@ -44,6 +48,8 @@
     onlink,
     ontitle,
     onsuggest,
+    onqueue,
+    onbackground,
   }: Props = $props();
 
   // The mock's sizes: 13px for the open agent, 12px in a tile.
@@ -59,8 +65,13 @@
   let webgl: WebglAddon | undefined;
   let fontsLoaded = $state(false);
   let opened = false;
-  /** What covers Claude Code's own input box. */
+  /** What covers Claude Code's own input box, and its hint for queued messages. */
   let cover: HTMLDivElement | undefined;
+  let queueCover: HTMLDivElement | undefined;
+  /** True while Claude Code's hint for its queued messages shows. */
+  let queueShown = false;
+  /** Claude Code's count of its background work, such as ["1 shell"]. */
+  let tasks: string[] = [];
 
   export function write(data: string | Uint8Array) {
     term?.write(data);
@@ -183,24 +194,44 @@
   }
 
   // xterm calls this in the frame it paints, so the cover moves with the box and never lags.
+  /** True while messages wait in Claude Code's queue. */
+  export function queued() {
+    return queueShown;
+  }
+
+  export function background() {
+    return tasks;
+  }
+
   function coverInputBox(t: Terminal) {
     const screen = t.element?.querySelector<HTMLElement>(".xterm-screen");
     if (!screen) return;
-    if (!cover) {
-      cover = document.createElement("div");
-      cover.className = "cover";
-      screen.append(cover);
+    if (!cover || !queueCover) {
+      [cover, queueCover] = [document.createElement("div"), document.createElement("div")];
+      cover.className = queueCover.className = "cover";
+      screen.append(cover, queueCover);
     }
     const buffer = t.buffer.active;
     const line = (row: number) => buffer.getLine(buffer.viewportY + row)?.translateToString(true);
     const lines = Array.from({ length: t.rows }, (_, row) => line(row) ?? "");
     const box = inputBox(lines, t.cols);
+    const hint = box ? queueHint(lines, box) : -1;
     cover.hidden = !box;
+    queueCover.hidden = hint < 0;
+    if (queueShown !== hint >= 0 && large) onqueue?.(hint >= 0);
+    queueShown = hint >= 0;
+    // While its task view shows, Claude Code draws no box, and nothing is counted.
+    const now = box ? backgroundTasks(lines, box) : [];
+    if (now.join() !== tasks.join() && large) onbackground?.(now);
+    tasks = now;
     if (!box) return;
     // xterm sets this height itself, so reading it costs no layout.
     const rowHeight = (parseFloat(screen.style.height) || screen.clientHeight) / t.rows;
     cover.style.top = `${box.from * rowHeight}px`;
     cover.style.height = `${(coverEnd(lines, box) - box.from + 1) * rowHeight}px`;
+    // The bar says which key sends the queue in Odyn, so Claude Code's own hint goes.
+    queueCover.style.top = `${hint * rowHeight}px`;
+    queueCover.style.height = `${rowHeight}px`;
   }
 
   // A tile and the open pane differ in size, so every change of place measures again.

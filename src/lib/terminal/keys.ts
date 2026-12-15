@@ -9,7 +9,7 @@ export type Key = Pick<KeyboardEvent, "key" | "ctrlKey" | "altKey" | "metaKey" |
 export type CodedKey = Key & Pick<KeyboardEvent, "code">;
 
 export type PaneAction = { send: string } | "focus-talk" | "copy" | null;
-export type TalkAction = { send: string } | "submit" | "clear" | null;
+export type TalkAction = { send: string } | "submit" | "submit-now" | "clear" | null;
 /** What a shortcut of Odyn does. `project` counts the tabs from 0. */
 export type OdynAction =
   | { project: number }
@@ -27,6 +27,8 @@ export type Place =
 export type Route = { odyn: OdynAction } | PaneAction | TalkAction;
 
 const ESC = "\x1b";
+/** Claude Code's key to send its queued messages now: Ctrl+X, then Ctrl+S. */
+export const SEND_QUEUED = "\x18\x13";
 
 export function platformOf(name: string): Platform {
   if (/mac|iphone|ipad/i.test(name)) return "mac";
@@ -34,6 +36,8 @@ export function platformOf(name: string): Platform {
 }
 
 const letter = (e: Key) => e.key.toLowerCase();
+const ctrlEnter = (e: Key) =>
+  e.key === "Enter" && e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey;
 
 /** The bytes of Claude Code's image paste key: Ctrl+V, or Alt+V on Windows. */
 export function imagePasteKey(platform: Platform): string {
@@ -56,6 +60,7 @@ function isCopy(e: Key, platform: Platform) {
 export function paneKey(e: Key, platform: Platform, appCursor: boolean): PaneAction {
   if (isCopy(e, platform)) return "copy";
   if (e.metaKey) return null;
+  if (ctrlEnter(e)) return { send: SEND_QUEUED };
   if (e.ctrlKey || e.altKey) {
     if (e.shiftKey || (e.ctrlKey && e.altKey)) return null;
     if (e.ctrlKey && letter(e) === "c") return { send: "\x03" };
@@ -96,6 +101,7 @@ export function talkKey(
     if (menu) return menu;
   }
   if (e.key === "Enter" && plain && !e.shiftKey) return "submit";
+  if (ctrlEnter(e)) return "submit-now";
   if (e.key === "Escape" && plain && !e.shiftKey) return "clear";
   // On Linux the image paste key is also the text paste key, so the paste event decides.
   if (letter(e) === "v" && !e.metaKey && !e.shiftKey && platform !== "linux") {

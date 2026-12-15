@@ -56,19 +56,31 @@
     >
       {#if shown !== "large"}
         <header>
-          <button class="tnm" title={fullName(agent)}>{name}</button>
-          <span class="tst">
-            <span class="st {glyph(agent)}" aria-hidden="true"></span>{statusLabel(agent)}
-          </span>
-          {#if agent.status !== "running"}
-            <button class="btn" onclick={(event) => start(event, agent)}>{startLabel(agent)}</button>
-            <button
-              class="tx"
-              aria-label="Close {name}"
-              title="Close"
-              onclick={(event) => (event.stopPropagation(), onclose(agent.id))}>×</button
-            >
-          {/if}
+          <div class="row">
+            <button class="tnm" title={fullName(agent)}>{name}</button>
+            <span class="tst">
+              <span class="st {glyph(agent)}" aria-hidden="true"></span>{statusLabel(agent)}
+            </span>
+            {#if agent.status !== "running"}
+              <button
+                class="btn sync"
+                aria-label={startLabel(agent)}
+                title={startLabel(agent)}
+                onclick={(event) => start(event, agent)}
+              >
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M13.5 8a5.5 5.5 0 0 1-9.6 3.7M2.5 8a5.5 5.5 0 0 1 9.6-3.7" />
+                  <path d="M12.4 1.8v2.6H9.8M3.6 14.2v-2.6h2.6" />
+                </svg>
+              </button>
+              <button
+                class="tx"
+                aria-label="Close {name}"
+                title="Close"
+                onclick={(event) => (event.stopPropagation(), onclose(agent.id))}>×</button
+              >
+            {/if}
+          </div>
           <AgentMeta {agent} />
         </header>
       {/if}
@@ -140,6 +152,41 @@
     gap: 6px 10px;
     padding: 8px 10px 6px 12px;
     border-bottom: 1px solid var(--line);
+  }
+  /* The name, its status and the buttons keep one line. A long name ends in "…". */
+  .row {
+    display: flex;
+    flex-basis: 100%;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  header .tnm {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  header .tst {
+    flex: none;
+    white-space: nowrap;
+  }
+  header button:not(.tnm) {
+    flex: none;
+  }
+  .sync {
+    justify-content: center;
+    width: 30px;
+    padding: 0;
+  }
+  .sync svg {
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
   header :global(.meta) {
     flex-basis: 100%;

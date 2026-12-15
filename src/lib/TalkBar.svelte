@@ -5,7 +5,7 @@
   import { isImagePaste, routeKey } from "$lib/terminal/keys";
   import * as pictureFiles from "$lib/pictures";
   import { kept, nextNumber, pieces, tag, thumbnail, type Piece, type Picture } from "$lib/pictures";
-  import type { OdynAction, Platform } from "$lib/terminal/keys";
+  import { SEND_QUEUED, type OdynAction, type Platform } from "$lib/terminal/keys";
   import { completed, completedMention, isMention, isSlash, retype, upMention } from "$lib/slash";
   import { keepHistory, remembered, savedHistory, step, type Browse } from "$lib/history";
 
@@ -31,6 +31,10 @@
     boxText: () => string;
     /** The open agent, whose box takes a "/" command while it is typed. */
     target: string | null;
+    /** True while messages wait in the open agent's queue. Ctrl+Enter sends them now. */
+    queued: boolean;
+    /** The open agent's background shells and agents, such as ["1 shell", "2 agents"]. */
+    background: string[];
     /** The prompt Claude Code suggests. → takes it into the empty bar. */
     suggestion: string;
     /** The open project, whose history ↑ and ↓ go through. */
@@ -58,12 +62,18 @@
     target,
     project,
     suggestion,
+    queued,
+    background,
     ontype,
     live,
     busy,
     ontalk,
   }: Props = $props();
 
+  /** How long Claude Code gets to pick its count of background work before Enter opens it. */
+  const TASKS_WAIT = 120;
+  /** How long Claude Code gets to queue a text before Ctrl+Enter sends its queue. */
+  const QUEUE_WAIT = 150;
   /** How long Claude Code gets to complete a command after Tab. */
   const COMPLETE_WAIT = 120;
   let text = $state("");
@@ -197,6 +207,13 @@
     if (input.scrollHeight) input.style.height = `${input.scrollHeight}px`;
   });
 
+  /** Opens Claude Code's view of its background work: ↓ picks the count, Enter opens it. The
+   * view takes the screen, and its keys come from the empty bar. */
+  function viewTasks() {
+    onkey(appCursor() ? "\x1bOB" : "\x1b[B");
+    setTimeout(() => onkey("\r"), TASKS_WAIT);
+  }
+
   /** → in the empty bar takes Claude Code's suggested prompt. */
   function suggestionKey(event: KeyboardEvent): boolean {
     const plain = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
@@ -217,11 +234,11 @@
     if (typeof action === "object" && "odyn" in action) {
       onodyn(action.odyn);
     } else if (action === "submit") {
-      if (next.act === undefined && !next.send) return;
-      remember(text);
-      if (next.act !== undefined) ondo(next.act);
-      else if (next.send) onsend(pieces(next.send.text, pictures), next.send.id);
-      text = "";
+      submit();
+    } else if (action === "submit-now") {
+      // Ctrl+Enter: Claude Code sends its queued messages now, with the bar's text last.
+      if (!text) onkey(SEND_QUEUED);
+      else if (submit() === "open") setTimeout(() => onkey(SEND_QUEUED), QUEUE_WAIT);
     } else if (action === "clear") {
       text = "";
       browse = null;
@@ -229,6 +246,20 @@
     } else if (typeof action === "object") {
       onkey(action.send);
     }
+  }
+
+  /** Enter: Odyn does the command, or the text goes to its agent. "open": to the open one. */
+  function submit(): "open" | "other" | null {
+    if (next.act === undefined && !next.send) return null;
+    remember(text);
+    let to: "open" | "other" | null = null;
+    if (next.act !== undefined) ondo(next.act);
+    else if (next.send) {
+      onsend(pieces(next.send.text, pictures), next.send.id);
+      to = next.send.id === null ? "open" : "other";
+    }
+    text = "";
+    return to;
   }
 
   // A text field cannot hold a picture. It goes to a file, and its tag into the text.
@@ -267,6 +298,28 @@
   }
 </script>
 
+{#if queued || background.length}
+  <div id="above">
+    {#if background.length}
+      <button
+        type="button"
+        class="tasks"
+        tabindex="-1"
+        onmousedown={(event) => event.preventDefault()}
+        onclick={viewTasks}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M8 2.5 14 5.5 8 8.5 2 5.5Z" />
+          <path d="M2 8.5l6 3 6-3M2 11.5l6 3 6-3" />
+        </svg>
+        View background tasks ({background.join(", ")})
+      </button>
+    {/if}
+    {#if queued}
+      <span class="queued">Hit <kbd>Ctrl + Enter</kbd> to send the message now</span>
+    {/if}
+  </div>
+{/if}
 <!-- The talk bar of the mock. While the microphone records, it shows the mock's live state. -->
 <div id="talk" class:live class:busy={busy && !live}>
   {#if pictures.length || pictureProblem}
@@ -339,6 +392,54 @@
 </div>
 
 <style>
+  /* Above the bar, one centred row: the agent's background work on the left, and the key
+     for its queued messages on the right. It lies over the pane's covered input box, so the
+     pane keeps its size: a resize makes Claude Code draw its whole screen again. */
+  #above {
+    position: absolute;
+    right: 20px;
+    bottom: calc(100% + 10px);
+    left: 20px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 30px;
+    color: var(--dim);
+    font-size: 12px;
+  }
+  .tasks {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 30px;
+    padding: 0 12px;
+    background: var(--well);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    color: var(--ink);
+    font-weight: 500;
+  }
+  .tasks:hover {
+    border-color: var(--ink);
+  }
+  .tasks svg {
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+  }
+  .queued {
+    margin-left: auto;
+  }
+  kbd {
+    padding: 2px 6px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    color: var(--ink);
+    font: inherit;
+  }
   /* One line of text gives the mock's bar: 48px high, with everything centred. */
   #talk {
     border-radius: var(--radius-lg);
