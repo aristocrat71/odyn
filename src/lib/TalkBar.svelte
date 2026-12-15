@@ -5,7 +5,7 @@
   import { isImagePaste, routeKey } from "$lib/terminal/keys";
   import * as pictureFiles from "$lib/pictures";
   import { kept, nextNumber, pieces, tag, thumbnail, type Piece, type Picture } from "$lib/pictures";
-  import type { OdynAction, Platform } from "$lib/terminal/keys";
+  import { SEND_QUEUED, type OdynAction, type Platform } from "$lib/terminal/keys";
   import { completed, completedMention, isMention, isSlash, retype, upMention } from "$lib/slash";
   import { keepHistory, remembered, savedHistory, step, type Browse } from "$lib/history";
 
@@ -64,6 +64,8 @@
     ontalk,
   }: Props = $props();
 
+  /** How long Claude Code gets to queue a text before Ctrl+Enter sends its queue. */
+  const QUEUE_WAIT = 150;
   /** How long Claude Code gets to complete a command after Tab. */
   const COMPLETE_WAIT = 120;
   let text = $state("");
@@ -217,11 +219,11 @@
     if (typeof action === "object" && "odyn" in action) {
       onodyn(action.odyn);
     } else if (action === "submit") {
-      if (next.act === undefined && !next.send) return;
-      remember(text);
-      if (next.act !== undefined) ondo(next.act);
-      else if (next.send) onsend(pieces(next.send.text, pictures), next.send.id);
-      text = "";
+      submit();
+    } else if (action === "submit-now") {
+      // Ctrl+Enter: Claude Code sends its queued messages now, with the bar's text last.
+      if (!text) onkey(SEND_QUEUED);
+      else if (submit() === "open") setTimeout(() => onkey(SEND_QUEUED), QUEUE_WAIT);
     } else if (action === "clear") {
       text = "";
       browse = null;
@@ -229,6 +231,20 @@
     } else if (typeof action === "object") {
       onkey(action.send);
     }
+  }
+
+  /** Enter: Odyn does the command, or the text goes to its agent. "open": to the open one. */
+  function submit(): "open" | "other" | null {
+    if (next.act === undefined && !next.send) return null;
+    remember(text);
+    let to: "open" | "other" | null = null;
+    if (next.act !== undefined) ondo(next.act);
+    else if (next.send) {
+      onsend(pieces(next.send.text, pictures), next.send.id);
+      to = next.send.id === null ? "open" : "other";
+    }
+    text = "";
+    return to;
   }
 
   // A text field cannot hold a picture. It goes to a file, and its tag into the text.

@@ -59,7 +59,16 @@ const ROWS: Row[] = [
   ["Ctrl+C", () => key("c", "KeyC", ctrl), "session", "session", "nowhere"],
   ["Esc", () => key("Escape", "Escape"), "session", "bar", "nowhere"],
   ["⇧Enter", () => key("Enter", "Enter", shift), "nowhere", "nowhere", "nowhere"],
+  ["⌃Enter", () => key("Enter", "Enter", ctrl), "session", "bar", "nowhere"],
 ];
+
+test("Ctrl+Enter sends Claude Code's queued messages now: Ctrl+X, then Ctrl+S", () => {
+  const [pane, talk] = PLACES;
+  for (const platform of PLATFORMS) {
+    expect(routeKey(key("Enter", "Enter", ctrl), platform, pane)).toEqual({ send: "\x18\x13" });
+    expect(routeKey(key("Enter", "Enter", ctrl), platform, talk)).toBe("submit-now");
+  }
+});
 
 test("each key of the key map goes where the map says, in each place, on each platform", () => {
   for (const platform of PLATFORMS) {

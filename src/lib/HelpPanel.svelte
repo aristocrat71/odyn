@@ -39,6 +39,7 @@
     [mac ? "⌃Tab, ⌃⇧Tab" : "Ctrl+Tab, Ctrl+Shift+Tab", "Cycle agents, most recent first"],
     [mac ? "⌘J" : "Ctrl+J", "Go to the next agent that waits on you"],
     ["Esc", "Goes to the open agent: interrupt, close a menu"],
+    [mac ? "⌃Enter" : "Ctrl+Enter", "Send the open agent's queued messages now, with the bar's text"],
     [mac ? "⌥T, ⌥W" : "Alt+T, Alt+W", "New agent, close agent"],
     [mac ? "⌘T" : "Ctrl+T", "New agent"],
     [mac ? "⌘O" : "Ctrl+O", "Add a project"],
