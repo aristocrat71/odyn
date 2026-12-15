@@ -2,9 +2,7 @@
 
 .DEFAULT_GOAL := help
 .PHONY: help install dev build web cli check lint fmt fmt-check test test-web test-rust \
-	verify cross model fixtures speech clean
-
-MODEL ?= moonshine
+	verify cross clean
 
 help: ## List the commands
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  make %-10s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -48,15 +46,6 @@ verify: fmt-check lint check test web ## Run every local check before a commit o
 
 cross: ## Build and test on Linux in Docker, and compile the Windows code
 	scripts/cross-check.sh
-
-model: ## Download a speech model: make model MODEL=parakeet (moonshine, parakeet or all)
-	scripts/fetch-model.sh $(MODEL)
-
-fixtures: ## Make the synthetic voice recordings for the speech tests (macOS)
-	scripts/speech-fixtures.sh
-
-speech: ## Compare the speech models on the recordings (macOS)
-	scripts/speech-compare.sh
 
 clean: ## Remove the Rust build and the built page
 	cargo clean

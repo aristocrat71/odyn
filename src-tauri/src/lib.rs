@@ -2,15 +2,12 @@ mod attention;
 mod conversations;
 mod folder;
 mod hooks;
-mod hotkey;
 mod image;
 #[cfg(target_os = "macos")]
 mod menu;
-mod mic;
 mod notify;
 mod project;
 mod pty;
-mod speech;
 mod store;
 
 use odyn_core::Registry;
@@ -39,17 +36,12 @@ pub fn run() {
     let builder = builder.menu(menu::bar);
     builder
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             app.manage(store::open(app)?);
             app.manage(hooks::install(app));
-            app.manage(mic::Mic::default());
             app.manage(odyn_core::conversations::Conversations::default());
-            app.manage(speech::voice());
-            speech::rest_when_idle(app.handle());
-            app.manage(hotkey::take(app.handle()));
             notify::listen(app);
             if let Some(window) = app.get_webview_window("main") {
                 fit_to_screen(&window)?;
@@ -59,12 +51,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             conversations::conversations_list,
             folder::pick_folder,
-            hotkey::hotkey_info,
-            hotkey::window_front,
             image::image_save,
-            mic::mic_start,
-            mic::mic_stop,
-            mic::mic_drop,
             project::project_add,
             project::project_list,
             project::project_rename,
@@ -96,7 +83,6 @@ pub fn run() {
         .run(|app, event| {
             if let RunEvent::Exit = event {
                 app.state::<Registry>().stop_all();
-                hotkey::release(app);
             }
         });
 }
