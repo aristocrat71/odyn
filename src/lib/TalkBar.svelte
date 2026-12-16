@@ -158,6 +158,15 @@
     input.focus();
   }
 
+  /** A key pressed on the pane: its sign goes in at the cursor, and the bar takes the keys. */
+  export function type(sign: string) {
+    const at = input.selectionStart + sign.length;
+    text = text.slice(0, input.selectionStart) + sign + text.slice(input.selectionEnd);
+    browse = null;
+    input.focus();
+    void tick().then(() => input.setSelectionRange(at, at));
+  }
+
   // The field grows with its text. The style sheet stops it at eight lines.
   $effect(() => {
     void text;
@@ -202,7 +211,7 @@
       text = "";
       browse = null;
       input.blur();
-    } else if (typeof action === "object") {
+    } else if (typeof action === "object" && "send" in action) {
       onkey(action.send);
     }
   }

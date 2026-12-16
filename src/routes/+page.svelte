@@ -438,6 +438,7 @@
     event.preventDefault();
     if (action === "focus-talk") talk?.focus();
     else if (action === "copy") pane.copySelection();
+    else if (typeof action === "object" && "type" in action) talk?.type(action.type);
     else if (typeof action === "object") sendKeys(action.send);
   }
 

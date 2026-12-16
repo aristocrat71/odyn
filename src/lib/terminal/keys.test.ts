@@ -39,12 +39,11 @@ test("arrows follow the program's application cursor mode", () => {
 });
 
 test("other keys do nothing", () => {
-  const others = ["a", "0", "Backspace", "ArrowLeft", "ArrowRight", "F1", "Shift", "Control"];
+  const others = [" ", "Backspace", "ArrowLeft", "ArrowRight", "F1", "Shift", "Control"];
   for (const name of others) expect(pane(name)).toBeNull();
   expect(pane("Enter", shift)).toBeNull();
   expect(pane("Escape", shift)).toBeNull();
   expect(pane("ArrowUp", shift)).toBeNull();
-  expect(pane("!", shift)).toBeNull();
   expect(pane("d", ctrl)).toBeNull();
   expect(pane("C", { ...ctrl, ...shift })).toBeNull();
   expect(pane("c", { ctrlKey: true, altKey: true })).toBeNull();
@@ -64,6 +63,13 @@ test("the image paste key is Alt+V on Windows and Ctrl+V elsewhere", () => {
 test("slash focuses the talk bar, with or without Shift", () => {
   expect(pane("/")).toBe("focus-talk");
   expect(pane("/", shift)).toBe("focus-talk");
+});
+
+test("a sign typed on the pane goes to the talk bar", () => {
+  for (const name of ["a", "0", "é", "?"]) expect(pane(name)).toEqual({ type: name });
+  expect(pane("A", shift)).toEqual({ type: "A" });
+  expect(pane("!", shift)).toEqual({ type: "!" });
+  expect(pane("4")).toEqual({ send: "4" });
 });
 
 test("copy is ⌘C on macOS and Ctrl+Shift+C elsewhere", () => {
