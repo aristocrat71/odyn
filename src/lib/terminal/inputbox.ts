@@ -38,8 +38,9 @@ export function suggestionOf(rows: { char: string; dim: boolean }[][]): string {
   let dim = "";
   for (const row of rows) {
     for (const { char, dim: faint } of row) {
-      if (faint) dim += char;
-      else if (char.trim() && char !== "❯") return "";
+      // Claude Code can draw the spaces between dim words as plain cells.
+      if (faint || !char.trim()) dim += char;
+      else if (char !== "❯") return "";
     }
     dim += " ";
   }
