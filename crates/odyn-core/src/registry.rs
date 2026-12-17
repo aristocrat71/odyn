@@ -12,6 +12,7 @@ use crate::launch;
 use crate::name;
 use crate::notice::{Message, PROJECT_ENV, SESSION_ENV};
 use crate::pty::{CommandBuilder, Exit, Size};
+use crate::socket::ADDRESS_ENV;
 use crate::status::{self, Report};
 use crate::store::{self, Saved, SavedSession, Store};
 use crate::{Event, EventId, EventKind, NoticeError};
@@ -30,11 +31,21 @@ pub enum RunState {
     },
 }
 
+/// What runs in a session: Claude Code, or a plain shell of the project's terminal panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionKind {
+    Agent,
+    /// Has no hooks and is never saved, because a shell cannot be resumed.
+    Shell,
+}
+
 /// What the registry knows about one session.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SessionInfo {
     pub id: SessionId,
     pub project: ProjectId,
+    pub kind: SessionKind,
     /// A short name, unique in the project. The owner can change it.
     pub name: String,
     /// The folder the program started in: the folder of the project.
@@ -206,11 +217,37 @@ impl Registry {
         Ok(project)
     }
 
-    /// Starts `command` as a new session of `project`, with the next free tree name.
+    /// Starts `command` as a new agent of `project`, named "Untitled" until it has a title.
     /// The callbacks are those of `Session::start`.
     pub fn create(
         &self,
         project: ProjectId,
+        command: CommandBuilder,
+        size: Size,
+        on_output: impl FnMut(Vec<u8>) + Send + 'static,
+        on_exit: impl FnOnce(Exit) + Send + 'static,
+    ) -> io::Result<SessionInfo> {
+        let kind = SessionKind::Agent;
+        self.start(project, kind, command, size, on_output, on_exit)
+    }
+
+    /// Starts `command` as a new shell of `project`, named "Terminal 1", "Terminal 2".
+    pub fn create_shell(
+        &self,
+        project: ProjectId,
+        command: CommandBuilder,
+        size: Size,
+        on_output: impl FnMut(Vec<u8>) + Send + 'static,
+        on_exit: impl FnOnce(Exit) + Send + 'static,
+    ) -> io::Result<SessionInfo> {
+        let kind = SessionKind::Shell;
+        self.start(project, kind, command, size, on_output, on_exit)
+    }
+
+    fn start(
+        &self,
+        project: ProjectId,
+        kind: SessionKind,
         mut command: CommandBuilder,
         size: Size,
         on_output: impl FnMut(Vec<u8>) + Send + 'static,
@@ -228,13 +265,21 @@ impl Registry {
                 ));
             }
         };
-        let name = name::for_session(&inner.names_in(project, None));
-        link(&mut command, id, project);
+        let taken = inner.names_in(project, kind, None);
+        let name = match kind {
+            SessionKind::Agent => name::for_session(&taken),
+            SessionKind::Shell => name::for_shell(&taken),
+        };
+        match kind {
+            SessionKind::Agent => link(&mut command, id, project),
+            SessionKind::Shell => unlink(&mut command),
+        }
         let on_exit = self.record_exit(id, 0, on_exit);
         let session = Session::start(command, size, on_output, on_exit)?;
         let info = SessionInfo {
             id,
             project,
+            kind,
             name,
             folder,
             created_at: Timestamp::now(),
@@ -267,6 +312,9 @@ impl Registry {
         if entry.info.state == RunState::Running {
             return Err(io::Error::other("the session is still running"));
         }
+        if entry.info.kind == SessionKind::Shell {
+            return Err(io::Error::other("a terminal does not start again"));
+        }
         entry.run += 1;
         link(&mut command, id, entry.info.project);
         let on_exit = self.record_exit(id, entry.run, on_exit);
@@ -285,8 +333,9 @@ impl Registry {
         let mut inner = lock(&self.inner);
         let found = inner.entries.iter().position(|entry| entry.info.id == id);
         let at = found.ok_or(Refused::NoSuchSession)?;
-        let project = inner.entries[at].info.project;
-        let name = name::checked(name, &inner.names_in(project, Some(id)))?;
+        let info = &inner.entries[at].info;
+        let taken = inner.names_in(info.project, info.kind, Some(id));
+        let name = name::checked(name, &taken)?;
         inner.entries[at].info.name = name;
         inner.save();
         Ok(inner.entries[at].info.clone())
@@ -430,6 +479,7 @@ impl Entry {
         let info = SessionInfo {
             id: session.id,
             project: session.project,
+            kind: SessionKind::Agent,
             name: session.name,
             folder: session.folder,
             created_at: session.created_at,
@@ -485,6 +535,13 @@ fn unreadable(store: &Store, error: &store::StoreError) -> StoreProblem {
 fn link(command: &mut CommandBuilder, id: SessionId, project: ProjectId) {
     command.env(SESSION_ENV, id.to_string());
     command.env(PROJECT_ENV, project.to_string());
+}
+
+/// Removes the variables a shell can inherit when Odyn itself runs inside an agent of Odyn.
+fn unlink(command: &mut CommandBuilder) {
+    for name in [SESSION_ENV, PROJECT_ENV, ADDRESS_ENV] {
+        command.env_remove(name);
+    }
 }
 
 impl Inner {
@@ -597,10 +654,16 @@ impl Inner {
         }
     }
 
-    /// The session names of a project, without the name of session `except`.
-    fn names_in(&self, project: ProjectId, except: Option<SessionId>) -> Vec<&str> {
+    /// The names of a project's sessions of one kind, without the name of session `except`.
+    fn names_in(
+        &self,
+        project: ProjectId,
+        kind: SessionKind,
+        except: Option<SessionId>,
+    ) -> Vec<&str> {
         let infos = self.entries.iter().map(|entry| &entry.info);
-        let others = infos.filter(|info| info.project == project && Some(info.id) != except);
+        let mine = |info: &&SessionInfo| info.project == project && info.kind == kind;
+        let others = infos.filter(mine).filter(|info| Some(info.id) != except);
         others.map(|info| info.name.as_str()).collect()
     }
 }
@@ -633,6 +696,7 @@ mod tests {
         let info = SessionInfo {
             id: "019ae8a4-3c00-7000-8000-000000000002".parse().unwrap(),
             project: "019ae8a4-3c00-7000-8000-000000000003".parse().unwrap(),
+            kind: SessionKind::Agent,
             name: "ash".into(),
             folder: "/Users/owner/projects/odyn".into(),
             created_at: "2026-12-04T10:15:00Z".parse().unwrap(),
@@ -643,6 +707,7 @@ mod tests {
         let want = serde_json::json!({
             "id": "019ae8a4-3c00-7000-8000-000000000002",
             "project": "019ae8a4-3c00-7000-8000-000000000003",
+            "kind": "agent",
             "name": "ash",
             "folder": "/Users/owner/projects/odyn",
             "created_at": "2026-12-04T10:15:00Z",
