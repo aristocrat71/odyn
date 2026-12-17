@@ -86,6 +86,12 @@ pub fn for_session(taken: &[&str]) -> String {
     names.find(|name| !is_taken(name, taken)).expect("endless")
 }
 
+/// The name of a new shell: "Terminal 1", or the first free number after it.
+pub fn for_shell(taken: &[&str]) -> String {
+    let mut names = (1..).map(|n| format!("Terminal {n}"));
+    names.find(|name| !is_taken(name, taken)).expect("endless")
+}
+
 /// The name of a new project: the last part of its folder, without forbidden characters.
 /// When that name is in use, it gets the first free number: "odyn-2", "odyn-3".
 pub fn for_project(folder: &Path, taken: &[&str]) -> String {
@@ -115,6 +121,13 @@ mod tests {
         assert_eq!(for_session(&["Untitled", "Untitled 2"]), "Untitled 3");
         assert_eq!(for_session(&["ash", "Fix login bug"]), "Untitled");
         assert!(clean(UNTITLED).as_deref() == Ok(UNTITLED));
+    }
+
+    #[test]
+    fn a_new_shell_is_a_terminal_with_the_first_free_number() {
+        assert_eq!(for_shell(&[]), "Terminal 1");
+        assert_eq!(for_shell(&["terminal 1", "Terminal 3"]), "Terminal 2");
+        assert_eq!(for_shell(&["Untitled"]), "Terminal 1");
     }
 
     #[test]
