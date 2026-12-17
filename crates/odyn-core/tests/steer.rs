@@ -126,7 +126,15 @@ fn a_start_finds_its_project_and_the_master_runs_at_most_four_children() {
     assert!(may_start(&registry, Some(child), Some(master), &name).is_err());
 
     for _ in 0..MAX_CHILDREN {
-        let started = registry.create_child(tablo.id, master, cat(), SIZE, |_| {}, |_| {});
+        let started = registry.create_child(
+            tablo.id,
+            master,
+            Default::default(),
+            cat(),
+            SIZE,
+            |_| {},
+            |_| {},
+        );
         started.unwrap();
     }
     let refused = may_start(&registry, Some(master), Some(master), &name).unwrap_err();

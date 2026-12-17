@@ -2,6 +2,7 @@
 
 pub mod attention;
 pub mod card;
+pub mod choice;
 pub mod control;
 pub mod conversations;
 pub mod details;

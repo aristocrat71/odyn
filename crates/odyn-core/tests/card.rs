@@ -34,6 +34,7 @@ fn info(state: RunState) -> SessionInfo {
         state,
         resumable: true,
         spawned_by: None,
+        choice: Default::default(),
     }
 }
 

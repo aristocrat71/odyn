@@ -4,6 +4,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+use odyn_core::choice::Choice;
 use odyn_core::hooks::{Hooks, PROGRAM};
 use odyn_core::launch;
 use odyn_core::master::{self, Master};
@@ -77,28 +78,33 @@ fn folders(app: &App) -> io::Result<(PathBuf, PathBuf)> {
 
 impl Launcher {
     /// Claude Code in `folder`, with the hooks if they are still there.
-    pub fn claude(&self, folder: &Path) -> io::Result<CommandBuilder> {
+    pub fn claude(&self, folder: &Path, choice: &Choice) -> io::Result<CommandBuilder> {
         if let Some(master) = self.master_of(folder) {
             return self.linked(master.launch(None)?);
         }
-        self.linked(launch::claude(folder, self.settings())?)
+        self.linked(launch::claude(folder, self.settings(), choice)?)
     }
 
     /// Claude Code in `folder`, with `task` as its first prompt.
-    pub fn with_task(&self, folder: &Path, task: &str) -> io::Result<CommandBuilder> {
+    pub fn with_task(
+        &self,
+        folder: &Path,
+        task: &str,
+        choice: &Choice,
+    ) -> io::Result<CommandBuilder> {
         if self.master_of(folder).is_some() {
             let message = "The master agent starts in its tab, with no task.";
             return Err(io::Error::new(io::ErrorKind::InvalidInput, message));
         }
-        self.linked(launch::with_task(folder, task, self.settings())?)
+        self.linked(launch::with_task(folder, task, self.settings(), choice)?)
     }
 
     /// Claude Code in `folder`, with the conversation `id` continued.
-    pub fn resume(&self, folder: &Path, id: &str) -> io::Result<CommandBuilder> {
+    pub fn resume(&self, folder: &Path, id: &str, choice: &Choice) -> io::Result<CommandBuilder> {
         if let Some(master) = self.master_of(folder) {
             return self.linked(master.launch(Some(id))?);
         }
-        self.linked(launch::resume(folder, id, self.settings())?)
+        self.linked(launch::resume(folder, id, self.settings(), choice)?)
     }
 
     /// The master, when `folder` is its folder.

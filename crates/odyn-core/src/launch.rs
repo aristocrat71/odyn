@@ -2,6 +2,8 @@
 //! terminal gives to its programs.
 
 use std::io;
+
+use crate::choice::Choice;
 use std::path::Path;
 
 use serde::Serialize;
@@ -139,12 +141,21 @@ pub fn in_login_shell(program: &str, args: &[&str], folder: &Path) -> io::Result
 }
 
 /// Claude Code, started in `folder`. `settings` is a settings file with Odyn's hooks.
-pub fn claude(folder: &Path, settings: Option<&Path>) -> io::Result<CommandBuilder> {
-    claude_with(folder, None, settings, None)
+pub fn claude(
+    folder: &Path,
+    settings: Option<&Path>,
+    choice: &Choice,
+) -> io::Result<CommandBuilder> {
+    claude_with(folder, None, settings, choice, None)
 }
 
 /// Claude Code in `folder`, with `task` as its first prompt.
-pub fn with_task(folder: &Path, task: &str, settings: Option<&Path>) -> io::Result<CommandBuilder> {
+pub fn with_task(
+    folder: &Path,
+    task: &str,
+    settings: Option<&Path>,
+    choice: &Choice,
+) -> io::Result<CommandBuilder> {
     if task.trim().is_empty() {
         let message = "The task is empty.";
         return Err(io::Error::new(io::ErrorKind::InvalidInput, message));
@@ -154,7 +165,7 @@ pub fn with_task(folder: &Path, task: &str, settings: Option<&Path>) -> io::Resu
         let message = "On Windows a task cannot hold \" & | < > ^ % or !.";
         return Err(io::Error::new(io::ErrorKind::InvalidInput, message));
     }
-    claude_with(folder, None, settings, Some(task))
+    claude_with(folder, None, settings, choice, Some(task))
 }
 
 /// True for text that can be the id of a Claude Code conversation: letters, digits, `-`
@@ -166,18 +177,24 @@ pub fn is_conversation_id(id: &str) -> bool {
 }
 
 /// Claude Code in `folder`, with the conversation `id` continued. Any other text is refused.
-pub fn resume(folder: &Path, id: &str, settings: Option<&Path>) -> io::Result<CommandBuilder> {
+pub fn resume(
+    folder: &Path,
+    id: &str,
+    settings: Option<&Path>,
+    choice: &Choice,
+) -> io::Result<CommandBuilder> {
     if !is_conversation_id(id) {
         let message = "The saved id of the conversation is not an id of Claude Code.";
         return Err(io::Error::new(io::ErrorKind::InvalidInput, message));
     }
-    claude_with(folder, Some(id), settings, None)
+    claude_with(folder, Some(id), settings, choice, None)
 }
 
 fn claude_with(
     folder: &Path,
     conversation: Option<&str>,
     settings: Option<&Path>,
+    choice: &Choice,
     task: Option<&str>,
 ) -> io::Result<CommandBuilder> {
     let settings = settings.map(|path| path.to_string_lossy());
@@ -186,6 +203,7 @@ fn claude_with(
         .flat_map(|id| ["--resume", id])
         .collect();
     args.extend(settings.iter().flat_map(|path| ["--settings", path]));
+    args.extend(choice.args());
     // After `--`, a task that starts with a dash is not read as an option.
     args.extend(task.iter().flat_map(|task| ["--", task]));
     in_login_shell("claude", &args, folder)
@@ -306,9 +324,10 @@ mod tests {
 
     #[test]
     fn claude_gets_the_settings_file_as_one_quoted_word() {
+        let none = Choice::default();
         let folder = std::env::temp_dir();
         let file = Path::new("/Users/o/Library/Application Support/odyn/s.json");
-        let with = claude(&folder, Some(file)).unwrap();
+        let with = claude(&folder, Some(file), &none).unwrap();
         let script = with
             .get_argv()
             .last()
@@ -320,7 +339,7 @@ mod tests {
             assert!(script.ends_with(want), "{script}");
             assert!(script.starts_with("command -v claude >"), "{script}");
         }
-        let without = claude(&folder, None).unwrap();
+        let without = claude(&folder, None, &none).unwrap();
         let script = without
             .get_argv()
             .last()
@@ -339,10 +358,11 @@ mod tests {
 
     #[test]
     fn resume_puts_the_conversation_before_the_quoted_settings_file() {
+        let none = Choice::default();
         let folder = std::env::temp_dir();
         let file = Path::new("/Users/o/Library/Application Support/odyn/s.json");
         let id = "5f1c2e0a-93b7-4d6e-8a1f-0c2d3e4f5a6b";
-        let with = script(&resume(&folder, id, Some(file)).unwrap());
+        let with = script(&resume(&folder, id, Some(file), &none).unwrap());
         if cfg!(unix) {
             let want = format!(
                 "exec claude --resume {id} --settings '/Users/o/Library/Application Support/odyn/s.json'"
@@ -350,7 +370,7 @@ mod tests {
             assert!(with.ends_with(&want), "{with}");
             assert!(with.contains("command -v claude >"), "{with}");
         }
-        let without = script(&resume(&folder, id, None).unwrap());
+        let without = script(&resume(&folder, id, None, &none).unwrap());
         assert!(
             without.ends_with(&format!("claude --resume {id}")),
             "{without}"
@@ -358,10 +378,27 @@ mod tests {
     }
 
     #[test]
+    fn the_chosen_model_and_effort_come_before_the_task() {
+        let folder = std::env::temp_dir();
+        let choice = Choice::checked(Some("Haiku"), Some("low")).unwrap();
+        let started = script(&with_task(&folder, "look", None, &choice).unwrap());
+        if cfg!(unix) {
+            assert!(
+                started.ends_with("claude --model haiku --effort low -- look"),
+                "{started}"
+            );
+        }
+        assert!(Choice::checked(Some("gpt"), None).is_err());
+        assert!(Choice::checked(None, Some("high; rm")).is_err());
+        assert!(Choice::checked(None, None).unwrap().args().is_empty());
+    }
+
+    #[test]
     fn a_task_comes_last_after_a_double_dash_as_one_quoted_word() {
+        let none = Choice::default();
         let folder = std::env::temp_dir();
         let file = Path::new("/odyn/s.json");
-        let task = |task| script(&with_task(&folder, task, Some(file)).unwrap());
+        let task = |task| script(&with_task(&folder, task, Some(file), &none).unwrap());
         if cfg!(unix) {
             let end = "claude --settings /odyn/s.json -- ";
             assert!(task("fix the bug").ends_with(&format!("{end}'fix the bug'")));
@@ -373,13 +410,14 @@ mod tests {
             );
         }
         for empty in ["", "  \n"] {
-            let refused = with_task(&folder, empty, None).unwrap_err();
+            let refused = with_task(&folder, empty, None, &none).unwrap_err();
             assert_eq!(refused.kind(), io::ErrorKind::InvalidInput);
         }
     }
 
     #[test]
     fn resume_refuses_text_that_is_not_an_id() {
+        let none = Choice::default();
         let folder = std::env::temp_dir();
         let long = "a".repeat(129);
         let bad = [
@@ -400,7 +438,7 @@ mod tests {
         ];
         for id in bad {
             assert!(!is_conversation_id(id), "{id:?} was accepted");
-            let refused = resume(&folder, id, None).unwrap_err();
+            let refused = resume(&folder, id, None, &none).unwrap_err();
             assert_eq!(refused.kind(), io::ErrorKind::InvalidInput, "{id:?}");
         }
         for id in ["5f1c2e0a", "5f1c2e0a-claude", "A_b-9", &long[1..]] {

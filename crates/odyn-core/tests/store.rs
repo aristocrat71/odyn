@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
 
 use odyn_core::StoreError;
+use odyn_core::choice::Choice;
 use odyn_core::{Project, Registry, Saved, SavedSession, SessionId, Store};
 use odyn_core::{StoreProblem, store};
 
@@ -50,6 +51,7 @@ fn sample() -> Saved {
         created_at: "2026-12-04T10:15:00Z".parse().unwrap(),
         claude_session_id: claude.map(String::from),
         spawned_by: None,
+        choice: Choice::default(),
     };
     let sessions = vec![
         session("019ae8a4-3c00-7000-8000-000000000002", "ash", None),
@@ -345,18 +347,27 @@ fn a_file_of_version_3_loads_and_is_saved_as_version_4() {
 
 #[cfg(unix)]
 #[test]
-fn a_child_keeps_its_master_after_a_restart() {
+fn a_child_keeps_its_master_its_model_and_its_effort_after_a_restart() {
     let folder = Folder::new();
     let registry = Registry::open(folder.store());
     let project = registry.add_project(Path::new("/tmp")).id;
     let master = SessionId::generate();
     let command = odyn_core::CommandBuilder::new("/usr/bin/true");
     let size = odyn_core::Size { rows: 24, cols: 80 };
-    let child = registry.create_child(project, master, command, size, |_| {}, |_| {});
+    let choice = Choice::checked(Some("sonnet"), Some("high")).unwrap();
+    let child = registry.create_child(
+        project,
+        master,
+        choice.clone(),
+        command,
+        size,
+        |_| {},
+        |_| {},
+    );
     let child = child.unwrap();
-    assert_eq!(child.spawned_by, Some(master));
+    assert_eq!((child.spawned_by, &child.choice), (Some(master), &choice));
     registry.stop_all();
 
-    let again = Registry::open(folder.store());
-    assert_eq!(again.info(child.id).unwrap().spawned_by, Some(master));
+    let again = Registry::open(folder.store()).info(child.id).unwrap();
+    assert_eq!((again.spawned_by, again.choice), (Some(master), choice));
 }

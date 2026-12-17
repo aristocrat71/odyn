@@ -2,6 +2,8 @@
 //! whole on every change. A file that cannot be read is never written over.
 
 use std::fmt;
+
+use crate::choice::Choice;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -63,6 +65,8 @@ pub struct SavedSession {
     /// Version 3 has no such field.
     #[serde(default)]
     pub spawned_by: Option<SessionId>,
+    #[serde(default, skip_serializing_if = "Choice::is_empty")]
+    pub choice: Choice,
 }
 
 /// Why a store file cannot be used. Each text is a sentence for the owner.

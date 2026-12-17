@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use serde::Serialize;
 
+use crate::choice::Choice;
 use crate::details::{Details, Update};
 use crate::launch;
 use crate::master;
@@ -58,6 +59,9 @@ pub struct SessionInfo {
     pub resumable: bool,
     /// The master agent that started this one. Empty for one that the owner started.
     pub spawned_by: Option<SessionId>,
+    /// The model and thinking level that the master picked. Each start uses them again.
+    #[serde(default, skip_serializing_if = "Choice::is_empty")]
+    pub choice: Choice,
 }
 
 struct Entry {
@@ -277,17 +281,31 @@ impl Registry {
     }
 
     /// Starts `command` as a new agent of `project` that the master agent `master` asked for.
+    #[allow(clippy::too_many_arguments)]
     pub fn create_child(
         &self,
         project: ProjectId,
         master: SessionId,
+        choice: Choice,
         command: CommandBuilder,
         size: Size,
         on_output: impl FnMut(Vec<u8>) + Send + 'static,
         on_exit: impl FnOnce(Exit) + Send + 'static,
     ) -> io::Result<SessionInfo> {
         let (kind, by) = (SessionKind::Agent, Some(master));
-        self.start(project, kind, by, command, size, on_output, on_exit)
+        let info = self.start(project, kind, by, command, size, on_output, on_exit)?;
+        let mut inner = lock(&self.inner);
+        let Some(entry) = inner
+            .entries
+            .iter_mut()
+            .find(|entry| entry.info.id == info.id)
+        else {
+            return Ok(info);
+        };
+        entry.info.choice = choice;
+        let info = entry.info.clone();
+        inner.save();
+        Ok(info)
     }
 
     /// Starts `command` as a new shell of `project`, named "tty1", "tty2".
@@ -352,6 +370,7 @@ impl Registry {
             state: RunState::Running,
             resumable: false,
             spawned_by,
+            choice: Choice::default(),
         };
         inner.entries.push(Entry {
             info: info.clone(),
@@ -562,6 +581,7 @@ impl Entry {
             state: RunState::Stopped,
             resumable: session.claude_session_id.is_some(),
             spawned_by: session.spawned_by,
+            choice: session.choice,
         };
         let reported = Reported {
             agent_session_id: session.claude_session_id,
@@ -585,6 +605,7 @@ impl Entry {
             created_at: self.info.created_at,
             claude_session_id: self.reported.agent_session_id.clone(),
             spawned_by: self.info.spawned_by,
+            choice: self.info.choice.clone(),
         }
     }
 
@@ -646,6 +667,7 @@ impl Inner {
             created_at: Timestamp::now(),
             claude_session_id: None,
             spawned_by: None,
+            choice: Choice::default(),
         }));
     }
 
@@ -817,6 +839,7 @@ mod tests {
             state: RunState::Exited { code: Some(3) },
             resumable: true,
             spawned_by: None,
+            choice: Choice::default(),
         };
         let json = serde_json::to_value(&info).unwrap();
         let want = serde_json::json!({
