@@ -113,7 +113,9 @@
     const cells = rows.slice(box.from + 1, box.to).map((row) =>
       Array.from({ length: row?.length ?? 0 }, (_, x) => {
         const cell = row?.getCell(x);
-        return { char: cell?.getChars() || " ", dim: Boolean(cell?.isDim()) };
+        // The second cell of a wide sign is no space.
+        const char = cell?.getWidth() === 0 ? "" : cell?.getChars() || " ";
+        return { char, dim: Boolean(cell?.isDim()) };
       }),
     );
     return suggestionOf(cells);

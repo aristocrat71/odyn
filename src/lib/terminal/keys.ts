@@ -8,7 +8,7 @@ export type Key = Pick<KeyboardEvent, "key" | "ctrlKey" | "altKey" | "metaKey" |
 /** A key with its place on the keyboard. Alt changes the letter of a key, but not its code. */
 export type CodedKey = Key & Pick<KeyboardEvent, "code">;
 
-export type PaneAction = { send: string } | "focus-talk" | "copy" | null;
+export type PaneAction = { send: string } | { type: string } | "focus-talk" | "copy" | null;
 export type TalkAction = { send: string } | "submit" | "submit-now" | "clear" | null;
 /** What a shortcut of Odyn does. `project` counts the tabs from 0. */
 export type OdynAction =
@@ -72,6 +72,8 @@ export function paneKey(e: Key, platform: Platform, appCursor: boolean): PaneAct
   if (e.key === "Tab") return { send: e.shiftKey ? ESC + "[Z" : "\t" };
   // Some keyboard layouts type "/" with Shift.
   if (e.key === "/") return "focus-talk";
+  // A sign goes to the talk bar, as for the free answer of a question. Digits pick in a menu.
+  if ([...e.key].length === 1 && /[^\s1-9]/u.test(e.key)) return { type: e.key };
   if (e.shiftKey) return null;
   if (e.key === "Escape") return { send: ESC };
   return menuKey(e, appCursor) ?? (/^[1-9]$/.test(e.key) ? { send: e.key } : null);

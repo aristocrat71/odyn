@@ -77,6 +77,11 @@ test("the suggested prompt is the dim text in Claude Code's box", () => {
   expect(suggestionOf([row("commit the fix", true), next])).toBe("commit the fix and push");
 });
 
+test("plain spaces between the dim words stay in the suggestion", () => {
+  const cells = [...row("Start", true), { char: " ", dim: false }, ...row("the app", true).slice(2)];
+  expect(suggestionOf([cells])).toBe("Start the app");
+});
+
 test("the owner's own text and the placeholder of a new session are no suggestion", () => {
   expect(suggestionOf([row("fix the bug", false)])).toBe("");
   expect(suggestionOf([row('Try "edit pty.ts to…"', true)])).toBe("");

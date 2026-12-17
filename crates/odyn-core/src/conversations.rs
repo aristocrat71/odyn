@@ -115,7 +115,7 @@ impl Conversations {
                 seen
             })
             .collect();
-        found.sort_by(|a, b| b.changed.cmp(&a.changed));
+        found.sort_by_key(|a| std::cmp::Reverse(a.changed));
         found
     }
 }
