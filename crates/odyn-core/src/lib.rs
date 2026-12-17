@@ -11,6 +11,7 @@ pub mod id;
 pub mod launch;
 pub mod master;
 pub mod name;
+pub mod notes;
 pub mod notice;
 pub mod paste;
 pub mod project;
