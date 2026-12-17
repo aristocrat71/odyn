@@ -7,7 +7,9 @@ import type { Details, Report } from "$lib/agents";
 export type SessionInfo = {
   id: string;
   project: string;
-  /** A short tree name, unique in the project. */
+  /** A shell is a terminal of the project's panel. It never shows as an agent. */
+  kind: "agent" | "shell";
+  /** Unique among the project's sessions of the same kind. */
   name: string;
   folder: string;
   created_at: string;
@@ -79,6 +81,11 @@ export function startClaude(
   return start("pty_start", { project, conversation, ...size }, onOutput, onExit);
 }
 
+/** Starts the login shell as a new terminal of a project, in the project's folder. */
+export function startShell(project: string, size: Size, onOutput: OnOutput, onExit: OnExit) {
+  return start("shell_start", { project, ...size }, onOutput, onExit);
+}
+
 /** Starts Claude Code in a session with no running program, in the same folder. */
 export function restartClaude(id: string, size: Size, onOutput: OnOutput, onExit: OnExit) {
   return start("pty_restart", { id, ...size }, onOutput, onExit);
@@ -108,7 +115,6 @@ export function stopAll(): Promise<SessionInfo[]> {
 export function closeSession(id: string): Promise<void> {
   return invoke("pty_stop", { id });
 }
-
 
 /** A new status of a session. `status` is null when its program started again. */
 export type StatusChange = { id: string; status: Report | null };
