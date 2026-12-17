@@ -140,7 +140,21 @@ pub fn in_login_shell(program: &str, args: &[&str], folder: &Path) -> io::Result
 
 /// Claude Code, started in `folder`. `settings` is a settings file with Odyn's hooks.
 pub fn claude(folder: &Path, settings: Option<&Path>) -> io::Result<CommandBuilder> {
-    claude_with(folder, None, settings)
+    claude_with(folder, None, settings, None)
+}
+
+/// Claude Code in `folder`, with `task` as its first prompt.
+pub fn with_task(folder: &Path, task: &str, settings: Option<&Path>) -> io::Result<CommandBuilder> {
+    if task.trim().is_empty() {
+        let message = "The task is empty.";
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, message));
+    }
+    // cmd.exe reads these signs itself, even inside quotes.
+    if cfg!(windows) && task.contains(['"', '&', '|', '<', '>', '^', '%', '!']) {
+        let message = "On Windows a task cannot hold \" & | < > ^ % or !.";
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, message));
+    }
+    claude_with(folder, None, settings, Some(task))
 }
 
 /// True for text that can be the id of a Claude Code conversation: letters, digits, `-`
@@ -157,13 +171,14 @@ pub fn resume(folder: &Path, id: &str, settings: Option<&Path>) -> io::Result<Co
         let message = "The saved id of the conversation is not an id of Claude Code.";
         return Err(io::Error::new(io::ErrorKind::InvalidInput, message));
     }
-    claude_with(folder, Some(id), settings)
+    claude_with(folder, Some(id), settings, None)
 }
 
 fn claude_with(
     folder: &Path,
     conversation: Option<&str>,
     settings: Option<&Path>,
+    task: Option<&str>,
 ) -> io::Result<CommandBuilder> {
     let settings = settings.map(|path| path.to_string_lossy());
     let mut args: Vec<&str> = conversation
@@ -171,6 +186,8 @@ fn claude_with(
         .flat_map(|id| ["--resume", id])
         .collect();
     args.extend(settings.iter().flat_map(|path| ["--settings", path]));
+    // After `--`, a task that starts with a dash is not read as an option.
+    args.extend(task.iter().flat_map(|task| ["--", task]));
     in_login_shell("claude", &args, folder)
 }
 
@@ -311,6 +328,27 @@ mod tests {
             without.ends_with(&format!("claude --resume {id}")),
             "{without}"
         );
+    }
+
+    #[test]
+    fn a_task_comes_last_after_a_double_dash_as_one_quoted_word() {
+        let folder = std::env::temp_dir();
+        let file = Path::new("/odyn/s.json");
+        let task = |task| script(&with_task(&folder, task, Some(file)).unwrap());
+        if cfg!(unix) {
+            let end = "claude --settings /odyn/s.json -- ";
+            assert!(task("fix the bug").ends_with(&format!("{end}'fix the bug'")));
+            assert!(task("-v").ends_with(&format!("{end}-v")));
+            let quoted = task("it's \"done\"; $(id)");
+            assert!(
+                quoted.ends_with(&format!(r#"{end}'it'\''s "done"; $(id)'"#)),
+                "{quoted}"
+            );
+        }
+        for empty in ["", "  \n"] {
+            let refused = with_task(&folder, empty, None).unwrap_err();
+            assert_eq!(refused.kind(), io::ErrorKind::InvalidInput);
+        }
     }
 
     #[test]
