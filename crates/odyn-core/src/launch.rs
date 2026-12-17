@@ -191,6 +191,33 @@ fn claude_with(
     in_login_shell("claude", &args, folder)
 }
 
+/// The master agent's Claude Code in `folder`: Odyn's settings, its instructions added to
+/// the system prompt, and no subagent tool. With `conversation`, that one goes on.
+pub fn master(
+    folder: &Path,
+    settings: &Path,
+    instructions: &Path,
+    conversation: Option<&str>,
+) -> io::Result<CommandBuilder> {
+    if conversation.is_some_and(|id| !is_conversation_id(id)) {
+        let message = "The saved id of the conversation is not an id of Claude Code.";
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, message));
+    }
+    let (settings, instructions) = (settings.to_string_lossy(), instructions.to_string_lossy());
+    let mut args: Vec<&str> = conversation
+        .iter()
+        .flat_map(|id| ["--resume", id])
+        .collect();
+    args.extend([
+        "--settings",
+        &settings,
+        "--append-system-prompt-file",
+        &instructions,
+    ]);
+    args.extend(["--disallowedTools", "Agent"]);
+    in_login_shell("claude", &args, folder)
+}
+
 /// Why the shell could not start the program.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
