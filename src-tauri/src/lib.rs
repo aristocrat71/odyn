@@ -1,4 +1,5 @@
 mod attention;
+mod control;
 mod conversations;
 mod folder;
 mod hooks;
@@ -43,6 +44,7 @@ pub fn run() {
             app.manage(hooks::install(app));
             app.manage(odyn_core::conversations::Conversations::default());
             notify::listen(app);
+            control::listen(app);
             if let Some(window) = app.get_webview_window("main") {
                 fit_to_screen(&window)?;
             }
