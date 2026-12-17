@@ -1,6 +1,7 @@
 //! Core types and logic for Odyn, shared by the desktop app and the CLI.
 
 pub mod attention;
+pub mod card;
 pub mod control;
 pub mod conversations;
 pub mod details;
