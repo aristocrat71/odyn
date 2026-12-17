@@ -27,6 +27,11 @@ pub enum Ask {
     Show {
         id: SessionId,
     },
+    /// Types `text` into the agent `id` as the input bar does.
+    Send {
+        id: SessionId,
+        text: String,
+    },
 }
 
 /// In JSON, `{"data": ...}` or `{"error": "..."}`.

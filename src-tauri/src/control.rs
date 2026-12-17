@@ -4,7 +4,7 @@ use odyn_core::card::{self, Full};
 use odyn_core::control::{self, Answer, Ask, Request};
 use odyn_core::conversations::Conversations;
 use odyn_core::socket::{self, Listener};
-use odyn_core::{Registry, statusline};
+use odyn_core::{Registry, SessionId, statusline, steer};
 use serde_json::json;
 use tauri::{App, AppHandle, Manager};
 
@@ -51,7 +51,19 @@ fn respond(app: &AppHandle, request: Request) -> Answer {
             Some(full) => Answer::Data(json!(full)),
             None => Answer::error(format!("There is no agent {id}.")),
         },
+        Ask::Send { id, text } => {
+            let registry = app.state::<Registry>();
+            match steer::send(&registry, request.caller, master(), id, &text) {
+                Ok(()) => Answer::Data(json!({ "sent": id })),
+                Err(refusal) => Answer::Error(refusal),
+            }
+        }
     }
+}
+
+/// There is no master agent yet, so every agent is refused.
+fn master() -> Option<SessionId> {
+    None
 }
 
 fn cards(app: &AppHandle) -> Vec<Full> {

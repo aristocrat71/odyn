@@ -85,7 +85,7 @@ fn without_the_app_or_with_a_wrong_command_it_prints_an_error_and_fails() {
 }
 
 #[test]
-fn list_and_show_send_their_options_and_a_bad_id_or_option_sends_nothing() {
+fn each_command_sends_its_options_and_a_bad_id_or_option_sends_nothing() {
     let folder = Folder::new();
     let _listener = Listener::bind_control(&control_address(&folder.status()), |line| {
         control::serve(line, |request| Answer::Data(json!(request.ask)))
@@ -105,10 +105,14 @@ fn list_and_show_send_their_options_and_a_bad_id_or_option_sends_nothing() {
         sent(&["show", &id])["data"],
         json!({ "kind": "show", "id": id })
     );
+    let send = json!({ "kind": "send", "id": id, "text": "run the tests" });
+    assert_eq!(sent(&["send", &id, "run the tests"])["data"], send);
+    assert_eq!(sent(&["send", &id, "run", "the", "tests"])["data"], send);
     for wrong in [
         &["show", "nobody"][..],
         &["list", "--project"],
         &["list", "--all"],
+        &["send", &id],
     ] {
         assert!(sent(wrong)["error"].is_string(), "{wrong:?}");
     }

@@ -4,11 +4,13 @@
 use std::env;
 use std::time::Duration;
 
+use odyn_core::SessionId;
 use odyn_core::control::{Answer, Ask, Request};
 use odyn_core::notice::SESSION_ENV;
 use odyn_core::socket;
 
-const USAGE: &str = "usage: odyn-cli agent ping | list [--project P] [--status S] | show <id>";
+const USAGE: &str =
+    "usage: odyn-cli agent ping | list [--project P] [--status S] | show <id> | send <id> <text>";
 
 /// How long a request may take before the program stops waiting.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -31,11 +33,17 @@ fn parse(args: &[String]) -> Result<Ask, String> {
             let (project, status) = (options.next().flatten(), options.next().flatten());
             Ok(Ask::List { project, status })
         }
-        ["show", id] => Ok(Ask::Show {
-            id: id.parse().map_err(|_| format!("{id} is not an agent id"))?,
+        ["show", id] => Ok(Ask::Show { id: agent_id(id)? }),
+        ["send", id, text @ ..] if !text.is_empty() => Ok(Ask::Send {
+            id: agent_id(id)?,
+            text: text.join(" "),
         }),
         _ => Err(USAGE.into()),
     }
+}
+
+fn agent_id(id: &str) -> Result<SessionId, String> {
+    id.parse().map_err(|_| format!("{id} is not an agent id"))
 }
 
 /// The value of each of `names` in `args`, in the order of `names`.
