@@ -92,3 +92,45 @@ fn the_path_is_claude_codes_file_and_only_an_id_is_accepted() {
     );
     assert_eq!(path_of(Path::new("/h"), Path::new("/w"), "../x"), None);
 }
+
+#[test]
+fn the_edited_files_are_listed_once_the_last_edited_first_without_a_subagents() {
+    let folder = folder();
+    let path = folder.0.join("c1.jsonl");
+    let tool = |name: &str, key: &str, file: &str, aside: bool| {
+        let input =
+            format!(r#"{{"type":"tool_use","name":"{name}","input":{{"{key}":"{file}"}}}}"#);
+        let side = if aside { r#""isSidechain":true,"# } else { "" };
+        format!(r#"{{"type":"assistant",{side}"message":{{"content":[{input}]}}}}"#)
+    };
+    let lines = [
+        SAMPLE.join("\n"),
+        tool("Write", "file_path", "/w/b.rs", false),
+        tool("Read", "file_path", "/w/read.rs", false),
+        tool("NotebookEdit", "notebook_path", "/w/n.ipynb", false),
+        tool("Edit", "file_path", "/w/side.rs", true),
+        tool("MultiEdit", "file_path", "/w/pty.rs", false),
+    ];
+    fs::write(&path, lines.join("\n") + "\n").unwrap();
+    let files = Transcripts::default().files(&path);
+    assert_eq!(files, ["/w/pty.rs", "/w/n.ipynb", "/w/b.rs"]);
+}
+
+#[test]
+fn a_search_finds_messages_in_any_case_the_newest_first_cut_around_the_match() {
+    let folder = folder();
+    let path = folder.0.join("c1.jsonl");
+    let long = format!("{} the Resize bug {}", "a".repeat(100), "b".repeat(100));
+    let prompt = |text: &str| format!(r#"{{"type":"user","message":{{"content":"{text}"}}}}"#);
+    fs::write(&path, [SAMPLE.join("\n"), prompt(&long)].join("\n") + "\n").unwrap();
+    let found = Transcripts::default().search(&path, "RESIZE", 5);
+    let texts: Vec<_> = found.iter().map(|said| said.text.as_str()).collect();
+    let cut = format!("…{} the Resize bug {}…", "a".repeat(75), "b".repeat(75));
+    assert_eq!(texts, [cut.as_str(), "fix the resize bug"]);
+    assert_eq!(Transcripts::default().search(&path, "resize", 1).len(), 1);
+    assert!(
+        Transcripts::default()
+            .search(&path, "nowhere", 5)
+            .is_empty()
+    );
+}
