@@ -116,8 +116,10 @@
 
   /** ⌘⇧W: stops the shell in front and closes its tab. */
   export function closeFront() {
-    if (!shown || !front) return;
-    const id = front.id;
+    if (shown && front) close(front.id);
+  }
+
+  function close(id: string) {
     void pty.closeSession(id);
     ended(id);
   }
@@ -189,12 +191,21 @@
 <section class="shells" hidden={!shown} bind:this={panel} aria-label="Terminals">
   <div class="strip" role="tablist">
     {#each here as shell (shell.id)}
-      <button
-        role="tab"
-        aria-selected={shell.id === front?.id}
-        title={shell.title || shell.name}
-        onclick={() => pick(shell.id)}>{shell.title || shell.name}</button
-      >
+      <div class="tab" class:on={shell.id === front?.id} role="presentation">
+        <button
+          role="tab"
+          aria-selected={shell.id === front?.id}
+          title={shell.title || shell.name}
+          onclick={() => pick(shell.id)}>{shell.name}</button
+        >
+        <button
+          class="x"
+          tabindex="-1"
+          title="Close {shell.name} and stop its shell"
+          aria-label="Close {shell.name}"
+          onclick={() => close(shell.id)}>×</button
+        >
+      </div>
     {/each}
     <button class="add" title="New terminal" aria-label="New terminal" onclick={create}>+</button>
   </div>
@@ -243,18 +254,35 @@
     border-bottom: 1px solid var(--line);
     overflow-x: auto;
   }
-  .strip button {
-    max-width: 24ch;
-    padding: 4px 12px;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+  .tab {
+    display: flex;
+    align-items: center;
     color: var(--dim);
     border-radius: var(--radius) var(--radius) 0 0;
   }
-  .strip [aria-selected="true"] {
+  .tab.on {
     color: var(--ink);
     background: var(--well);
+  }
+  .tab [role="tab"] {
+    max-width: 24ch;
+    padding: 4px 4px 4px 12px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: inherit;
+  }
+  .tab .x {
+    width: 20px;
+    height: 20px;
+    margin-right: 4px;
+    border-radius: var(--radius);
+    color: var(--dim);
+    line-height: 1;
+  }
+  .tab .x:hover {
+    color: var(--ink);
+    background: var(--bg);
   }
   .strip .add {
     padding: 4px 10px;
