@@ -30,6 +30,7 @@ test("a running session becomes a running agent", () => {
     resumable: false,
     report: null,
     details: null,
+    spawnedBy: null,
   });
   expect(statusLabel(agent)).toBe("running");
   expect(oneLine(agent)).toBe("");

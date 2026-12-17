@@ -89,6 +89,7 @@
         <header>
           <div class="row">
             <button class="tnm" title={fullName(agent)}>{name}</button>
+            {#if agent.spawnedBy}<span class="by">by master</span>{/if}
             <span class="tst">
               <span class="st {glyph(agent)}" aria-hidden="true"></span>{statusLabel(agent)}
             </span>
@@ -253,6 +254,11 @@
   header .tst {
     flex: none;
     white-space: nowrap;
+  }
+  header .by {
+    flex: none;
+    color: var(--dim);
+    font-size: 11px;
   }
   header button:not(.tnm) {
     flex: none;

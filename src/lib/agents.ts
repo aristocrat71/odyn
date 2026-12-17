@@ -47,6 +47,8 @@ export type Agent = {
   report: Report | null;
   /** Null until the status line of the agent's Claude Code has run. */
   details: Details | null;
+  /** The master agent that started this one. Null for one that the owner started. */
+  spawnedBy: string | null;
 };
 
 export function agentOf(info: SessionInfo): Agent {
@@ -65,6 +67,7 @@ export function agentOf(info: SessionInfo): Agent {
     resumable: info.resumable,
     report: null,
     details: null,
+    spawnedBy: info.spawned_by,
   };
 }
 
