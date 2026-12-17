@@ -17,6 +17,9 @@
     large?: boolean;
     /** The pane may hold a WebGL context. The page keeps the count under the webview's limit. */
     gpu?: boolean;
+    /** Keeps the rows when the pane gets shorter, and shows the bottom ones. A resize makes
+     * Claude Code draw its whole screen again, and the old one stays in the scrollback. */
+    holdRows?: boolean;
     /** A plain shell: xterm takes the keys itself, and nothing of Claude Code's screen is read. */
     raw?: boolean;
     /** In a raw pane, each key before xterm sees it. False keeps the key from xterm. */
@@ -46,6 +49,7 @@
     large = true,
     gpu = true,
     raw = false,
+    holdRows = false,
     onkey,
     cols,
     rows,
@@ -93,7 +97,7 @@
   /** Empties the pane for a new program, and measures it again now. */
   export function clear() {
     term?.reset();
-    if (active && opened) fitter?.fit();
+    if (active && opened) refit();
   }
 
   /** True when the program asked for the other arrow key codes (DECCKM). */
@@ -198,12 +202,19 @@
     t.textarea.tabIndex = -1;
   }
 
+  function refit() {
+    const want = term && fitter?.proposeDimensions();
+    if (!term || !want || !(want.cols > 0 && want.rows > 0)) return;
+    const rows = holdRows ? Math.max(want.rows, term.rows) : want.rows;
+    if (want.cols !== term.cols || rows !== term.rows) term.resize(want.cols, rows);
+  }
+
   // If WebGL is missing or its context is lost, xterm's default renderer draws instead.
   function useWebgl(t: Terminal) {
     try {
       const addon = new WebglAddon();
       // The two renderers differ in the width of a character, so the pane measures again.
-      addon.onContextLoss(() => (dropWebgl(), fitter?.fit()));
+      addon.onContextLoss(() => (dropWebgl(), refit()));
       t.loadAddon(addon);
       webgl = addon;
     } catch (error) {
@@ -276,7 +287,7 @@
     }
     if (gpu && !webgl) useWebgl(term);
     term.options.fontSize = large ? FONT_SIZE : TILE_FONT_SIZE;
-    fitter.fit();
+    refit();
     // A tile cannot be scrolled, so it shows the newest lines.
     if (!large) term.scrollToBottom();
   });
@@ -322,7 +333,7 @@
     // xterm draws no cursor until its first focus. Leaving the other screen also starts it.
     t.write("\x1b[?47l");
     // A hidden pane has no size. Fitting it would shrink the program to nothing.
-    const resize = new ResizeObserver(() => active && opened && fit.fit());
+    const resize = new ResizeObserver(() => active && opened && refit());
     resize.observe(host);
     const scheme = matchMedia("(prefers-color-scheme: dark)");
     const retheme = () => (t.options.theme = readTheme());
@@ -353,7 +364,7 @@
 
 <!-- The fit addon reads the host's size, so the padding sits on the outer element. -->
 <div class="term" class:small={!large} hidden={!active}>
-  <div class="host" bind:this={host}></div>
+  <div class="host" class:held={holdRows} bind:this={host}></div>
 </div>
 
 <style>
@@ -376,6 +387,13 @@
   }
   .host {
     height: 100%;
+  }
+  /* Rows that no longer fit spill over the top and are cut off there. */
+  .host.held {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    overflow: hidden;
   }
   /* Above xterm's canvases and its cursor, which sit at z-index 7 at most. */
   .host :global(.cover) {

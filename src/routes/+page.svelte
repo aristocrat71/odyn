@@ -596,6 +596,7 @@
           bind:this={panes[agent.id]}
           active={shown !== "hidden"}
           large={shown === "large"}
+          holdRows={shellsShown && shown === "large"}
           gpu={drawsWithWebgl(shown, agent.project === projectId, here.length)}
           cols={start.cols}
           rows={start.rows}
