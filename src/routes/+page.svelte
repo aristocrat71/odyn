@@ -85,6 +85,12 @@
   const project = $derived(projects.find((project) => project.id === projectId));
   const here = $derived(agents.filter((agent) => agent.project === projectId));
   const open = $derived(agents.find((agent) => agent.id === openId));
+  /** The master agent. The Master tab shows it alone, always full screen. */
+  const orchestrator = $derived(agents.find((agent) => agent.project === masterId));
+  const onMaster = $derived(projectId !== null && projectId === masterId);
+  $effect(() => {
+    if (onMaster && orchestrator && openId !== orchestrator.id) openId = orchestrator.id;
+  });
   /** The prompt that the open agent's Claude Code suggests, shown in the talk bar. */
   let suggested = $state("");
   /** True while messages wait in the open agent's queue. */
@@ -188,6 +194,7 @@
   }
 
   function edit(kind: "project" | "agent", id: string, anchor: HTMLElement) {
+    if (id === orchestrator?.id) return;
     confirming = false;
     editing = { kind, id, anchor };
   }
@@ -211,7 +218,7 @@
   async function titled(id: string, title: string) {
     const name = titleName(title);
     const agent = agents.find((agent) => agent.id === id);
-    if (!name || !agent || isOwnerNamed(id)) return;
+    if (!name || !agent || agent.project === masterId || isOwnerNamed(id)) return;
     const topic = titleTopic(title);
     if (agent.topic !== topic) {
       agent.topic = topic;
@@ -266,6 +273,7 @@
 
   // With no project yet, "Start a new agent" asks for the project's folder first.
   async function newAgent() {
+    if (onMaster) return;
     if (projectId || (await addProject())) await create(projectId!);
   }
 
@@ -402,6 +410,7 @@
   /** Stops the agent's program and removes the agent. The others are not touched.
    * Its conversation stays in Claude Code, and the search of the left bar finds it. */
   function close(id: string) {
+    if (id === orchestrator?.id) return;
     pty.closeSession(id).catch((error) => console.warn("close agent", error));
     keepTopic(id, null);
     live.delete(id);
@@ -573,19 +582,21 @@
 />
 
 <!-- The layout of the mock. -->
-<div class="app">
-  <Rail
-    agents={here}
-    {openId}
-    onwall={() => (openId = null)}
-    oncreate={() => newAgent()}
-    onclose={close}
-    {conversations}
-    onsearch={loadConversations}
-    onresume={(conversation) => projectId && create(projectId, conversation)}
-    onopen={openAgent}
-    onedit={(id, entry) => edit("agent", id, entry)}
-  />
+<div class="app" class:bare={onMaster}>
+  {#if !onMaster}
+    <Rail
+      agents={here}
+      {openId}
+      onwall={() => (openId = null)}
+      oncreate={() => newAgent()}
+      onclose={close}
+      {conversations}
+      onsearch={loadConversations}
+      onresume={(conversation) => projectId && create(projectId, conversation)}
+      onopen={openAgent}
+      onedit={(id, entry) => edit("agent", id, entry)}
+    />
+  {/if}
   <Tabs
     {projects}
     {agents}
@@ -611,18 +622,24 @@
     {#if open}
       {@const agent = open}
       <header class:waiting={glyph(agent) === "waiting"}>
-        <button
-          class="tnm"
-          title="{fullName(agent)}. Click to rename."
-          onclick={(event) => edit("agent", agent.id, event.currentTarget)}>{agent.name}</button
-        >
+        {#if agent.id === orchestrator?.id}
+          <span class="tnm">{agent.name}</span>
+        {:else}
+          <button
+            class="tnm"
+            title="{fullName(agent)}. Click to rename."
+            onclick={(event) => edit("agent", agent.id, event.currentTarget)}>{agent.name}</button
+          >
+        {/if}
         <span class="tst">
           <span class="st {glyph(agent)}" aria-hidden="true"></span>{statusLabel(agent)}
         </span>
         {#if !running}
           <button class="btn" onclick={() => restart(agent)}>{startLabel(agent)}</button>
         {/if}
-        <button class="btn" onclick={() => (openId = null)}>Back</button>
+        {#if !onMaster}
+          <button class="btn" onclick={() => (openId = null)}>Back</button>
+        {/if}
         <AgentMeta {agent} />
       </header>
     {:else if problem && (problem.project ?? projectId) === projectId}
@@ -759,6 +776,9 @@
     grid-template-rows: auto minmax(0, 1fr) auto auto;
     height: 100%;
   }
+  .app.bare {
+    grid-template-columns: 0 minmax(0, 1fr);
+  }
   #main {
     grid-column: 2;
     min-height: 0;
@@ -834,7 +854,8 @@
     display: none;
   }
   @media (max-width: 760px) {
-    .app {
+    .app,
+    .app.bare {
       grid-template-columns: minmax(0, 1fr);
       grid-template-rows: auto auto minmax(0, 1fr) auto auto;
     }
