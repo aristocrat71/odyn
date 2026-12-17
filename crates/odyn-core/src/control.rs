@@ -19,6 +19,14 @@ pub struct Request {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Ask {
     Ping,
+    /// Every agent, or those of one project, named or by id, and of one status.
+    List {
+        project: Option<String>,
+        status: Option<String>,
+    },
+    Show {
+        id: SessionId,
+    },
 }
 
 /// In JSON, `{"data": ...}` or `{"error": "..."}`.

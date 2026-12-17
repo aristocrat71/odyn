@@ -8,7 +8,7 @@ use odyn_core::control::{Answer, Ask, Request};
 use odyn_core::notice::SESSION_ENV;
 use odyn_core::socket;
 
-const USAGE: &str = "usage: odyn-cli agent ping";
+const USAGE: &str = "usage: odyn-cli agent ping | list [--project P] [--status S] | show <id>";
 
 /// How long a request may take before the program stops waiting.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -23,15 +23,30 @@ pub fn run(args: &[String]) -> ! {
 }
 
 fn parse(args: &[String]) -> Result<Ask, String> {
-    match args
-        .iter()
-        .map(String::as_str)
-        .collect::<Vec<_>>()
-        .as_slice()
-    {
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    match args.as_slice() {
         ["ping"] => Ok(Ask::Ping),
+        ["list", rest @ ..] => {
+            let mut options = options(rest, &["--project", "--status"])?.into_iter();
+            let (project, status) = (options.next().flatten(), options.next().flatten());
+            Ok(Ask::List { project, status })
+        }
+        ["show", id] => Ok(Ask::Show {
+            id: id.parse().map_err(|_| format!("{id} is not an agent id"))?,
+        }),
         _ => Err(USAGE.into()),
     }
+}
+
+/// The value of each of `names` in `args`, in the order of `names`.
+fn options(args: &[&str], names: &[&str]) -> Result<Vec<Option<String>>, String> {
+    let mut values = vec![None; names.len()];
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let at = names.iter().position(|name| name == arg).ok_or(USAGE)?;
+        values[at] = Some(args.next().ok_or(USAGE)?.to_string());
+    }
+    Ok(values)
 }
 
 fn request(ask: Ask) -> Answer {

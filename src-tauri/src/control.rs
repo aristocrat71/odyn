@@ -1,7 +1,10 @@
 //! Starts the control socket for `odyn-cli agent`. The requests and answers are in `odyn-core`.
 
+use odyn_core::card::{self, Full};
 use odyn_core::control::{self, Answer, Ask, Request};
+use odyn_core::conversations::Conversations;
 use odyn_core::socket::{self, Listener};
+use odyn_core::{Registry, statusline};
 use serde_json::json;
 use tauri::{App, AppHandle, Manager};
 
@@ -39,5 +42,23 @@ fn respond(app: &AppHandle, request: Request) -> Answer {
             let version = app.package_info().version.to_string();
             Answer::Data(json!({ "app": "odyn", "version": version }))
         }
+        Ask::List { project, status } => {
+            let cards = card::filter(cards(app), project.as_deref(), status.as_deref());
+            let short: Vec<_> = cards.into_iter().map(|full| full.card).collect();
+            Answer::Data(json!(short))
+        }
+        Ask::Show { id } => match cards(app).into_iter().find(|full| full.card.id == id) {
+            Some(full) => Answer::Data(json!(full)),
+            None => Answer::error(format!("There is no agent {id}.")),
+        },
     }
+}
+
+fn cards(app: &AppHandle) -> Vec<Full> {
+    let (registry, conversations) = (app.state::<Registry>(), app.state::<Conversations>());
+    card::all(
+        &registry,
+        &conversations,
+        statusline::config_dir().as_deref(),
+    )
 }

@@ -83,3 +83,33 @@ fn without_the_app_or_with_a_wrong_command_it_prints_an_error_and_fails() {
     assert!(line["error"].as_str().unwrap().starts_with("usage:"));
     assert_eq!(output.status.code(), Some(1));
 }
+
+#[test]
+fn list_and_show_send_their_options_and_a_bad_id_or_option_sends_nothing() {
+    let folder = Folder::new();
+    let _listener = Listener::bind_control(&control_address(&folder.status()), |line| {
+        control::serve(line, |request| Answer::Data(json!(request.ask)))
+    })
+    .unwrap();
+    let id = SessionId::generate().to_string();
+    let sent = |args: &[&str]| agent(&folder, None, args).0;
+
+    let list = sent(&["list", "--status", "waiting", "--project", "tablo"]);
+    let expected = json!({ "kind": "list", "project": "tablo", "status": "waiting" });
+    assert_eq!(list["data"], expected);
+    assert_eq!(
+        sent(&["list"])["data"],
+        json!({ "kind": "list", "project": null, "status": null })
+    );
+    assert_eq!(
+        sent(&["show", &id])["data"],
+        json!({ "kind": "show", "id": id })
+    );
+    for wrong in [
+        &["show", "nobody"][..],
+        &["list", "--project"],
+        &["list", "--all"],
+    ] {
+        assert!(sent(wrong)["error"].is_string(), "{wrong:?}");
+    }
+}
