@@ -7,7 +7,7 @@ use odyn_core::{Details, Registry, SessionId};
 use serde::Serialize;
 use tauri::{App, Emitter, Manager};
 
-use crate::attention::Told;
+use crate::attention::{Noted, Told};
 
 /// The event that tells the page the new status of a session.
 const STATUS: &str = "session-status";
@@ -42,10 +42,11 @@ struct Resumable {
 /// a listener the panes still work, and only their status is missing.
 pub fn listen(app: &App) {
     let handle = app.handle().clone();
-    let told = Told::default();
+    let (told, noted) = (Told::default(), Noted::default());
     app.state::<Registry>().watch_status(move |id, status| {
         let _ = handle.emit(STATUS, Change { id, status });
         told.status(&handle, id, status);
+        noted.status(&handle, id, status);
     });
     let handle = app.handle().clone();
     app.state::<Registry>().watch_details(move |id, details| {
