@@ -6,6 +6,7 @@
   import NamePanel from "$lib/NamePanel.svelte";
   import Rail from "$lib/Rail.svelte";
   import Tabs from "$lib/Tabs.svelte";
+  import Shells from "$lib/Shells.svelte";
   import TalkBar from "$lib/TalkBar.svelte";
   import WaitingPanel from "$lib/WaitingPanel.svelte";
   import Wall from "$lib/Wall.svelte";
@@ -37,6 +38,8 @@
   type Live = { session?: pty.Session; ready: boolean; queue: Uint8Array[] };
 
   let talk: TalkBar | undefined;
+  let shells: Shells | undefined;
+  let shellsShown = $state(false);
   let projects = $state<store.Project[]>([]);
   /** The project whose agents show in the left bar and on the wall. */
   let projectId = $state<string | null>(null);
@@ -149,11 +152,13 @@
   }
 
   function odyn(action: OdynAction) {
+    if (action === "toggle-shells") return shells?.toggle();
+    if (action === "new-shell") return void shells?.create();
+    if (action === "close-shell" || (typeof action === "object" && "shell" in action)) return;
     if (action === "new-agent") return void newAgent();
     if (action === "add-project") return void addProject();
     if (action === "close-agent") return open && close(open.id);
     if (action === "next-waiting") return openNextWaiting();
-    if (typeof action === "string" || "shell" in action) return;
     if ("cycle" in action) return cycleAgents(action.cycle);
     const wanted = projects[action.project];
     if (wanted) show(wanted.id);
@@ -633,6 +638,16 @@
       onodyn={odyn}
     />
   </div>
+  <Shells
+    bind:this={shells}
+    bind:shown={shellsShown}
+    {projectId}
+    projects={projects.map((one) => one.id)}
+    {platform}
+    onodyn={odyn}
+    onlink={(url) => openUrl(url).catch((error) => console.warn("open link", error))}
+    onleave={focusTalk}
+  />
   {#if listed}
     <WaitingPanel
       {waiting}
@@ -677,7 +692,7 @@
   .app {
     display: grid;
     grid-template-columns: 264px minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
     height: 100%;
   }
   #main {
@@ -757,7 +772,7 @@
   @media (max-width: 760px) {
     .app {
       grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: auto auto minmax(0, 1fr) auto;
+      grid-template-rows: auto auto minmax(0, 1fr) auto auto;
     }
     #main,
     #dock {

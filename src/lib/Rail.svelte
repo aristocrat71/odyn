@@ -168,7 +168,7 @@
 
 <style>
   #rail {
-    grid-row: 1 / 4;
+    grid-row: 1 / 5;
     display: flex;
     flex-direction: column;
     gap: 10px;
