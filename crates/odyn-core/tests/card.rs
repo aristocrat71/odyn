@@ -1,7 +1,12 @@
+#![cfg(unix)]
+
+use std::path::Path;
+
 use odyn_core::card::{self, Full};
-use odyn_core::conversations::Conversation;
+use odyn_core::conversations::{Conversation, Conversations};
 use odyn_core::status::{Report, Status};
-use odyn_core::{AttentionReason, Details, Project, Reported, RunState, SessionInfo, SessionKind};
+use odyn_core::{AttentionReason, CommandBuilder, Details, Project, Registry, Reported};
+use odyn_core::{RunState, SessionInfo, SessionKind, Size};
 use serde_json::json;
 
 const SESSION: &str = "019ae8a4-3c00-7000-8000-000000000001";
@@ -117,11 +122,35 @@ fn the_filter_takes_a_project_by_name_or_id_and_a_status() {
     assert_eq!(card::filter(both(), Some("Tablo"), None).len(), 2);
     assert_eq!(
         card::filter(both(), Some(PROJECT), Some("WAITING")),
-        [waiting.clone()]
+        std::slice::from_ref(&waiting)
     );
     assert!(card::filter(both(), Some("odyn"), None).is_empty());
     assert_eq!(
         card::filter(both(), None, Some("stopped")),
-        [stopped.clone()]
+        std::slice::from_ref(&stopped)
     );
+}
+
+#[test]
+fn all_gives_a_card_per_agent_with_its_project_and_no_shell() {
+    let registry = Registry::default();
+    let project = registry.add_project(Path::new("/tmp"));
+    let sleep = || {
+        let mut command = CommandBuilder::new("/bin/sh");
+        command.args(["-c", "sleep 30"]);
+        command
+    };
+    let size = Size { rows: 24, cols: 80 };
+    let agent = registry.create(project.id, sleep(), size, |_| {}, |_| {});
+    let shell = registry.create_shell(project.id, sleep(), size, |_| {}, |_| {});
+    let (agent, _shell) = (agent.unwrap(), shell.unwrap());
+
+    let cards = card::all(&registry, &Conversations::default(), None);
+    let found: Vec<_> = cards
+        .iter()
+        .map(|full| (full.card.id, &full.card.status))
+        .collect();
+    assert_eq!(found, [(agent.id, &"running".to_owned())]);
+    assert_eq!(cards[0].card.project, project.name);
+    registry.stop_all();
 }
