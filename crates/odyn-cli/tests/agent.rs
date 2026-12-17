@@ -111,6 +111,11 @@ fn each_command_sends_its_options_and_a_bad_id_or_option_sends_nothing() {
     let new = json!({ "kind": "new", "project": "tablo", "task": "-v it's \"done\"" });
     let args = ["new", "--task", "-v it's \"done\"", "--project", "tablo"];
     assert_eq!(sent(&args)["data"], new);
+    let search = json!({ "kind": "search", "text": "pty.rs", "project": "tablo" });
+    assert_eq!(
+        sent(&["search", "pty.rs", "--project", "tablo"])["data"],
+        search
+    );
     let read = json!({ "kind": "read", "id": id, "last": 3 });
     assert_eq!(sent(&["read", &id, "--last", "3"])["data"], read);
     for wrong in [
@@ -120,6 +125,7 @@ fn each_command_sends_its_options_and_a_bad_id_or_option_sends_nothing() {
         &["send", &id],
         &["new", "--project", "tablo"],
         &["read", &id, "--last", "many"],
+        &["search"],
     ] {
         assert!(sent(wrong)["error"].is_string(), "{wrong:?}");
     }

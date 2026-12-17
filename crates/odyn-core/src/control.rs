@@ -27,6 +27,11 @@ pub enum Ask {
     Show {
         id: SessionId,
     },
+    /// The agents that hold `text` on their card, in their edited files or in their messages.
+    Search {
+        text: String,
+        project: Option<String>,
+    },
     /// The last `last` messages of the agent `id`.
     Read {
         id: SessionId,

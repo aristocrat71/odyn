@@ -93,6 +93,12 @@ fn respond(app: &AppHandle, request: Request) -> Answer {
             Some(full) => Answer::Data(json!(full)),
             None => Answer::error(format!("There is no agent {id}.")),
         },
+        Ask::Search { text, project } => {
+            let cards = card::filter(cards(app), project.as_deref(), None);
+            let (transcripts, config) = (app.state::<Transcripts>(), statusline::config_dir());
+            let hits = card::search(cards, &text, &transcripts, config.as_deref());
+            Answer::Data(json!(hits))
+        }
         Ask::Read { id, last } => read(app, id, last.unwrap_or(READ).min(MOST_READ)),
         Ask::New { project, task } => start(app, request.caller, &project, task),
         Ask::Send { id, text } => {
@@ -178,9 +184,6 @@ pub fn agent_born(app: AppHandle, request: u64, id: Option<SessionId>, error: Op
 
 fn cards(app: &AppHandle) -> Vec<Full> {
     let (registry, conversations) = (app.state::<Registry>(), app.state::<Conversations>());
-    card::all(
-        &registry,
-        &conversations,
-        statusline::config_dir().as_deref(),
-    )
+    let (transcripts, config) = (app.state::<Transcripts>(), statusline::config_dir());
+    card::all(&registry, &conversations, &transcripts, config.as_deref())
 }
