@@ -75,6 +75,9 @@
   const sizes: { large: Size; tile: Size | null } = { large: { cols: 80, rows: 24 }, tile: null };
   /** The changes of size that the programs do not know yet. */
   const resizing = new Map<string, ReturnType<typeof setTimeout>>();
+  /** The width each program last heard. */
+  const widths = new Map<string, number>();
+  const REDRAW = "\x0c";
 
   const project = $derived(projects.find((project) => project.id === projectId));
   const here = $derived(agents.filter((agent) => agent.project === projectId));
@@ -383,7 +386,16 @@
     if (id === openId) sizes.large = size;
     else sizes.tile = size;
     clearTimeout(resizing.get(id));
-    const tell = () => live.get(id)?.session?.resize(size.cols, size.rows);
+    const tell = () => {
+      const session = live.get(id)?.session;
+      session?.resize(size.cols, size.rows);
+      const before = widths.get(id);
+      widths.set(id, size.cols);
+      // Claude Code keeps the line breaks of what it printed. Ctrl+L draws it all again.
+      if (session && id === openId && before !== undefined && before !== size.cols) {
+        setTimeout(() => session.write(REDRAW), 100);
+      }
+    };
     resizing.set(id, setTimeout(tell, 40));
   }
 
