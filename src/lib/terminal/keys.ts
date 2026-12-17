@@ -17,13 +17,21 @@ export type OdynAction =
   | "new-agent"
   | "add-project"
   | "close-agent"
-  | "next-waiting";
+  | "next-waiting"
+  | "toggle-shells"
+  | "new-shell"
+  | "close-shell"
+  | { shell: 1 | -1 };
 
-/** Where a key is pressed: with an agent open, in the talk bar, or on the wall. */
+/** Where a key is pressed: with an agent open, in the talk bar, on the wall, or in a shell. */
 export type Place =
   | { at: "pane"; appCursor: boolean }
   | { at: "talk"; hasSelection: boolean; empty?: boolean; appCursor?: boolean }
-  | { at: "wall" };
+  | { at: "wall" }
+  | { at: "shell" };
+/** A key in a shell: Odyn's, one the terminal acts on, or null for the shell. "skip" leaves
+ * it to the webview, such as ⌘V for the Edit menu. */
+export type ShellAction = { odyn: OdynAction } | "copy" | "paste" | "clear" | "skip" | null;
 export type Route = { odyn: OdynAction } | PaneAction | TalkAction;
 
 const ESC = "\x1b";
@@ -126,20 +134,54 @@ function isLetter(e: CodedKey, wanted: string) {
  * Ctrl elsewhere. */
 export function odynKey(e: CodedKey, platform: Platform, at: Place["at"]): OdynAction | null {
   const { ctrlKey: ctrl, altKey: alt, metaKey: meta, shiftKey: shift } = e;
+  const panel = panelKey(e, platform);
+  if (panel) return panel;
+  const shell = at === "shell";
   const tab = e.key === "Tab" || e.code === "Tab";
-  if (tab && ctrl && !alt && !meta) return { cycle: shift ? -1 : 1 };
+  if (tab && ctrl && !alt && !meta && !shell) return { cycle: shift ? -1 : 1 };
   // The code is the digit also where the digit row types other signs, as on AZERTY.
   const digit = /^Digit([1-9])$/.exec(e.code);
   const main = platform === "mac" ? meta && !ctrl : ctrl && !meta;
-  if (digit && main && !alt && !shift) return { project: Number(digit[1]) - 1 };
-  if (main && !alt && !shift && isLetter(e, "j")) return "next-waiting";
-  if (main && !alt && !shift && isLetter(e, "t")) return "new-agent";
-  if (main && !alt && !shift && isLetter(e, "o")) return "add-project";
-  // In the talk bar Alt types signs. AltGr reports Ctrl with Alt, so it is not a shortcut.
-  if (at === "talk" || !alt || ctrl || meta || shift) return null;
+  // Outside macOS a shell uses Ctrl with a letter or a digit itself, so Odyn's take Shift too.
+  const plain = main && !alt && shift === (shell && platform !== "mac");
+  if (digit && plain) return { project: Number(digit[1]) - 1 };
+  if (plain && isLetter(e, "j")) return "next-waiting";
+  if (plain && isLetter(e, "t")) return "new-agent";
+  if (plain && isLetter(e, "o")) return "add-project";
+  // In the talk bar and in a shell Alt types signs.
+  // AltGr reports Ctrl with Alt, so it is not a shortcut.
+  if (at === "talk" || shell || !alt || ctrl || meta || shift) return null;
   if (isLetter(e, "t")) return "new-agent";
   // On the wall no agent shows as open, so there is none to close.
   return isLetter(e, "w") && at === "pane" ? "close-agent" : null;
+}
+
+/** The keys of the terminal panel, the same in every place: ⌃` and ⌘⇧ with T, W, [ and ]. */
+function panelKey(e: CodedKey, platform: Platform): OdynAction | null {
+  const { ctrlKey: ctrl, altKey: alt, metaKey: meta, shiftKey: shift } = e;
+  if (e.code === "Backquote" && ctrl && !alt && !meta && !shift) return "toggle-shells";
+  const main = platform === "mac" ? meta && !ctrl : ctrl && !meta;
+  if (!main || alt || !shift) return null;
+  if (isLetter(e, "t")) return "new-shell";
+  if (isLetter(e, "w")) return "close-shell";
+  if (e.code === "BracketLeft") return { shell: -1 };
+  return e.code === "BracketRight" ? { shell: 1 } : null;
+}
+
+/** A key pressed in a shell. Every key is the shell's, but for Odyn's shortcuts, copy,
+ * paste and clear. */
+export function shellKey(e: CodedKey & { isComposing?: boolean }, platform: Platform): ShellAction {
+  if (e.isComposing) return null;
+  const odyn = odynKey(e, platform, "shell");
+  if (odyn !== null) return { odyn };
+  const { ctrlKey: ctrl, altKey: alt, metaKey: meta, shiftKey: shift } = e;
+  if (platform === "mac") {
+    if (!meta) return null;
+    return isLetter(e, "k") && !ctrl && !alt && !shift ? "clear" : "skip";
+  }
+  if (!ctrl || !shift || alt || meta) return null;
+  if (isLetter(e, "c")) return "copy";
+  return isLetter(e, "v") ? "paste" : null;
 }
 
 /** Where a key goes: to Odyn, to the open agent as bytes, or to the talk bar. Null: nowhere. */

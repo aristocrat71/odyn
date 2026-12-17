@@ -6,6 +6,7 @@
   import NamePanel from "$lib/NamePanel.svelte";
   import Rail from "$lib/Rail.svelte";
   import Tabs from "$lib/Tabs.svelte";
+  import Shells from "$lib/Shells.svelte";
   import TalkBar from "$lib/TalkBar.svelte";
   import WaitingPanel from "$lib/WaitingPanel.svelte";
   import Wall from "$lib/Wall.svelte";
@@ -37,6 +38,8 @@
   type Live = { session?: pty.Session; ready: boolean; queue: Uint8Array[] };
 
   let talk: TalkBar | undefined;
+  let shells: Shells | undefined;
+  let shellsShown = $state(false);
   let projects = $state<store.Project[]>([]);
   /** The project whose agents show in the left bar and on the wall. */
   let projectId = $state<string | null>(null);
@@ -72,6 +75,9 @@
   const sizes: { large: Size; tile: Size | null } = { large: { cols: 80, rows: 24 }, tile: null };
   /** The changes of size that the programs do not know yet. */
   const resizing = new Map<string, ReturnType<typeof setTimeout>>();
+  /** The width each program last heard. */
+  const widths = new Map<string, number>();
+  const REDRAW = "\x0c";
 
   const project = $derived(projects.find((project) => project.id === projectId));
   const here = $derived(agents.filter((agent) => agent.project === projectId));
@@ -149,6 +155,10 @@
   }
 
   function odyn(action: OdynAction) {
+    if (action === "toggle-shells") return shells?.toggle();
+    if (action === "new-shell") return void shells?.create();
+    if (action === "close-shell") return shells?.closeFront();
+    if (typeof action === "object" && "shell" in action) return shells?.cycle(action.shell);
     if (action === "new-agent") return void newAgent();
     if (action === "add-project") return void addProject();
     if (action === "close-agent") return open && close(open.id);
@@ -376,7 +386,16 @@
     if (id === openId) sizes.large = size;
     else sizes.tile = size;
     clearTimeout(resizing.get(id));
-    const tell = () => live.get(id)?.session?.resize(size.cols, size.rows);
+    const tell = () => {
+      const session = live.get(id)?.session;
+      session?.resize(size.cols, size.rows);
+      const before = widths.get(id);
+      widths.set(id, size.cols);
+      // Claude Code keeps the line breaks of what it printed. Ctrl+L draws it all again.
+      if (session && id === openId && before !== undefined && before !== size.cols) {
+        setTimeout(() => session.write(REDRAW), 100);
+      }
+    };
     resizing.set(id, setTimeout(tell, 40));
   }
 
@@ -399,6 +418,8 @@
   /** Puts the keys in the talk bar, unless the owner types in another field or a panel. */
   function focusTalk() {
     if (editing || panel || document.activeElement instanceof HTMLInputElement) return;
+    // An agent that finishes must not take the keys out of a half-typed command.
+    if (document.activeElement?.closest(".shells")) return;
     void tick().then(() => talk?.focus());
   }
 
@@ -587,6 +608,7 @@
           bind:this={panes[agent.id]}
           active={shown !== "hidden"}
           large={shown === "large"}
+          holdRows={shellsShown && shown === "large"}
           gpu={drawsWithWebgl(shown, agent.project === projectId, here.length)}
           cols={start.cols}
           rows={start.rows}
@@ -630,8 +652,20 @@
       onsend={sendCommand}
       onkey={sendKeys}
       onodyn={odyn}
+      shells={shellsShown}
+      ontoggleshells={() => shells?.flip()}
     />
   </div>
+  <Shells
+    bind:this={shells}
+    bind:shown={shellsShown}
+    {projectId}
+    projects={projects.map((one) => one.id)}
+    {platform}
+    onodyn={odyn}
+    onlink={(url) => openUrl(url).catch((error) => console.warn("open link", error))}
+    onleave={focusTalk}
+  />
   {#if listed}
     <WaitingPanel
       {waiting}
@@ -676,7 +710,7 @@
   .app {
     display: grid;
     grid-template-columns: 264px minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
     height: 100%;
   }
   #main {
@@ -756,7 +790,7 @@
   @media (max-width: 760px) {
     .app {
       grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: auto auto minmax(0, 1fr) auto;
+      grid-template-rows: auto auto minmax(0, 1fr) auto auto;
     }
     #main,
     #dock {

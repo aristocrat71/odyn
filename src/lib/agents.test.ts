@@ -7,6 +7,7 @@ import type { Agent, Details, Report } from "./agents";
 const info = {
   id: "a",
   project: "p",
+  kind: "agent" as const,
   name: "ash",
   folder: "/Users/owner/code/odyn",
   created_at: "2026-12-04T10:15:00Z",

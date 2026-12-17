@@ -76,3 +76,35 @@ fn each_argument_reaches_the_program_as_one_word() {
     let want = "[a b][it's][say \"hi\"][$HOME;`id`][][--plain]";
     assert!(output.contains(want), "{output}");
 }
+
+#[test]
+fn a_terminal_shell_starts_in_its_folder_and_ends_with_its_own_code() {
+    let folder = std::env::temp_dir().join(format!("odyn-shell-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let command = launch::shell(&folder).unwrap();
+    let (out_tx, output) = mpsc::channel();
+    let (exit_tx, exit) = mpsc::channel();
+    let on_output = move |bytes| {
+        let _ = out_tx.send(bytes);
+    };
+    let on_exit = move |exit| {
+        let _ = exit_tx.send(exit);
+    };
+    let session = Session::start(command, SIZE, on_output, on_exit).unwrap();
+    session
+        .write(b"echo at-$(basename \"$PWD\"); exit 3\r")
+        .unwrap();
+    let exit: Exit = exit.recv_timeout(TIMEOUT).unwrap();
+    let bytes: Vec<u8> = output.try_iter().flatten().collect();
+    let _ = std::fs::remove_dir_all(&folder);
+    let name = folder.file_name().unwrap().to_string_lossy();
+    assert!(String::from_utf8_lossy(&bytes).contains(&format!("at-{name}")));
+    assert_eq!(exit.code, Some(3));
+}
+
+#[test]
+fn a_terminal_shell_in_a_missing_folder_is_refused() {
+    let folder = std::env::temp_dir().join("odyn-no-such-folder");
+    let error = launch::shell(&folder).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+}

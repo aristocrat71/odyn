@@ -27,7 +27,7 @@ pub use name::NameError;
 pub use notice::{Message, Notice, NoticeError};
 pub use project::{Project, Projects, Refused};
 pub use pty::{CommandBuilder, Exit, Pty, Size};
-pub use registry::{Registry, Reported, RunState, SessionInfo, StoreProblem};
+pub use registry::{Registry, Reported, RunState, SessionInfo, SessionKind, StoreProblem};
 pub use session::{Session, default_shell};
 pub use store::{Saved, SavedSession, Store, StoreError};
 pub use timestamp::Timestamp;

@@ -94,14 +94,31 @@ pub fn quote(word: &str) -> String {
     format!("'{}'", word.replace('\'', r"'\''"))
 }
 
+/// The owner's login shell, interactive, in `folder`. Refused when the folder is missing.
+pub fn shell(folder: &Path) -> io::Result<CommandBuilder> {
+    existing(folder)?;
+    let mut command = CommandBuilder::new(login_shell());
+    if !cfg!(windows) {
+        command.arg("-l");
+    }
+    command.cwd(folder);
+    terminal_env(&mut command);
+    Ok(command)
+}
+
+// portable-pty starts in the home folder, without an error, if the folder is missing.
+fn existing(folder: &Path) -> io::Result<()> {
+    if folder.is_dir() {
+        return Ok(());
+    }
+    let message = format!("The folder {} does not exist.", folder.display());
+    Err(io::Error::new(io::ErrorKind::NotFound, message))
+}
+
 /// Runs `program` with `args` in `folder` through the login shell. The shell reads the
 /// owner's start files first, so the program gets the same `PATH` as in a terminal.
 pub fn in_login_shell(program: &str, args: &[&str], folder: &Path) -> io::Result<CommandBuilder> {
-    // portable-pty starts in the home folder, without an error, if the folder is missing.
-    if !folder.is_dir() {
-        let message = format!("The folder {} does not exist.", folder.display());
-        return Err(io::Error::new(io::ErrorKind::NotFound, message));
-    }
+    existing(folder)?;
     let mut command = CommandBuilder::new(login_shell());
     if cfg!(windows) {
         command.args(["/c", program]);
