@@ -4,9 +4,44 @@ use odyn_core::card::{self, Full};
 use odyn_core::control::{self, Answer, Ask, Request};
 use odyn_core::conversations::Conversations;
 use odyn_core::socket::{self, Listener};
-use odyn_core::{Registry, SessionId, statusline, steer};
+use odyn_core::{ProjectId, Registry, SessionId, statusline, steer};
+use serde::Serialize;
 use serde_json::json;
-use tauri::{App, AppHandle, Manager};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, mpsc};
+use std::time::Duration;
+use tauri::{App, AppHandle, Emitter, Manager};
+
+/// The event that asks the page to start an agent: the page owns each terminal.
+const BIRTH: &str = "agent-new";
+/// How long a request waits for the page. `odyn-cli` waits a little longer.
+const PAGE_PATIENCE: Duration = Duration::from_secs(8);
+
+#[derive(Clone, Serialize)]
+struct Birth {
+    request: u64,
+    project: ProjectId,
+    task: String,
+    spawned_by: Option<SessionId>,
+}
+
+type Born = Result<SessionId, String>;
+
+/// The requests to start an agent that wait for the page.
+#[derive(Default)]
+struct Births {
+    next: AtomicU64,
+    waiting: Mutex<HashMap<u64, mpsc::Sender<Born>>>,
+}
+
+impl Births {
+    fn waiting(&self) -> std::sync::MutexGuard<'_, HashMap<u64, mpsc::Sender<Born>>> {
+        self.waiting
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
 
 /// Tauri keeps one value per type, and the status listener is already kept.
 struct Control {
@@ -19,6 +54,7 @@ pub fn listen(app: &App) {
     else {
         return;
     };
+    app.manage(Births::default());
     let handle = app.handle().clone();
     let listener = Listener::bind_control(&address, move |line| {
         control::serve(line, |request| respond(&handle, request))
@@ -51,6 +87,7 @@ fn respond(app: &AppHandle, request: Request) -> Answer {
             Some(full) => Answer::Data(json!(full)),
             None => Answer::error(format!("There is no agent {id}.")),
         },
+        Ask::New { project, task } => start(app, request.caller, &project, task),
         Ask::Send { id, text } => {
             let registry = app.state::<Registry>();
             match steer::send(&registry, request.caller, master(), id, &text) {
@@ -58,6 +95,53 @@ fn respond(app: &AppHandle, request: Request) -> Answer {
                 Err(refusal) => Answer::Error(refusal),
             }
         }
+    }
+}
+
+/// Asks the page to start the agent, and waits for its answer.
+fn start(app: &AppHandle, caller: Option<SessionId>, project: &str, task: String) -> Answer {
+    let project = match steer::may_start(&app.state::<Registry>(), caller, master(), project) {
+        Ok(project) => project,
+        Err(refusal) => return Answer::Error(refusal),
+    };
+    if task.trim().is_empty() {
+        return Answer::error("The task is empty.");
+    }
+    let births = app.state::<Births>();
+    let request = births.next.fetch_add(1, Ordering::SeqCst);
+    let (born, wait) = mpsc::channel();
+    births.waiting().insert(request, born);
+    let spawned_by = caller;
+    let asked = app.emit(
+        BIRTH,
+        Birth {
+            request,
+            project,
+            task,
+            spawned_by,
+        },
+    );
+    let result = asked.map_err(|error| error.to_string()).and_then(|()| {
+        let late = "The page of Odyn did not start the agent in time.";
+        wait.recv_timeout(PAGE_PATIENCE).unwrap_or(Err(late.into()))
+    });
+    births.waiting().remove(&request);
+    match result.map(|id| cards(app).into_iter().find(|full| full.card.id == id)) {
+        Ok(Some(full)) => Answer::Data(json!(full.card)),
+        Ok(None) => Answer::error("The agent started and ended at once."),
+        Err(sentence) => Answer::Error(sentence),
+    }
+}
+
+/// The page's answer to an `agent-new` event: the new agent, or why it did not start.
+#[tauri::command]
+pub fn agent_born(app: AppHandle, request: u64, id: Option<SessionId>, error: Option<String>) {
+    let born = id.ok_or_else(|| error.unwrap_or_else(|| "The agent did not start.".into()));
+    let Some(births) = app.try_state::<Births>() else {
+        return;
+    };
+    if let Some(waiting) = births.waiting().remove(&request) {
+        let _ = waiting.send(born);
     }
 }
 

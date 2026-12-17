@@ -51,6 +51,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            control::agent_born,
             conversations::conversations_list,
             folder::pick_folder,
             image::image_save,

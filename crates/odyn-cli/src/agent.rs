@@ -9,8 +9,7 @@ use odyn_core::control::{Answer, Ask, Request};
 use odyn_core::notice::SESSION_ENV;
 use odyn_core::socket;
 
-const USAGE: &str =
-    "usage: odyn-cli agent ping | list [--project P] [--status S] | show <id> | send <id> <text>";
+const USAGE: &str = "usage: odyn-cli agent ping | list [--project P] [--status S] | show <id> | new --project P --task T | send <id> <text>";
 
 /// How long a request may take before the program stops waiting.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -34,6 +33,13 @@ fn parse(args: &[String]) -> Result<Ask, String> {
             Ok(Ask::List { project, status })
         }
         ["show", id] => Ok(Ask::Show { id: agent_id(id)? }),
+        ["new", rest @ ..] => match options(rest, &["--project", "--task"])?.as_slice() {
+            [Some(project), Some(task)] => Ok(Ask::New {
+                project: project.clone(),
+                task: task.clone(),
+            }),
+            _ => Err(USAGE.into()),
+        },
         ["send", id, text @ ..] if !text.is_empty() => Ok(Ask::Send {
             id: agent_id(id)?,
             text: text.join(" "),

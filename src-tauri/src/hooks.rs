@@ -46,6 +46,11 @@ impl Launcher {
         self.linked(launch::claude(folder, self.settings())?)
     }
 
+    /// Claude Code in `folder`, with `task` as its first prompt.
+    pub fn with_task(&self, folder: &Path, task: &str) -> io::Result<CommandBuilder> {
+        self.linked(launch::with_task(folder, task, self.settings())?)
+    }
+
     /// Claude Code in `folder`, with the conversation `id` continued.
     pub fn resume(&self, folder: &Path, id: &str) -> io::Result<CommandBuilder> {
         self.linked(launch::resume(folder, id, self.settings())?)

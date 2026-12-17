@@ -27,6 +27,11 @@ pub enum Ask {
     Show {
         id: SessionId,
     },
+    /// Starts an agent in `project`, named or by id, with `task` as its first prompt.
+    New {
+        project: String,
+        task: String,
+    },
     /// Types `text` into the agent `id` as the input bar does.
     Send {
         id: SessionId,

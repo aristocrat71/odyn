@@ -69,7 +69,8 @@ fn with<T>(
 }
 
 /// Starts Claude Code as a new session of `project`, in the project's folder. Output
-/// arrives on `on_output` as raw bytes. With `conversation`, that saved one goes on.
+/// arrives on `on_output` as raw bytes. With `conversation`, that saved one goes on;
+/// with `task`, that is the first prompt. `spawned_by` is the master agent that asked.
 /// An error is a sentence for the owner.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
@@ -78,6 +79,8 @@ pub fn pty_start(
     launcher: State<Launcher>,
     project: ProjectId,
     conversation: Option<String>,
+    task: Option<String>,
+    spawned_by: Option<SessionId>,
     cols: u16,
     rows: u16,
     on_output: Channel<InvokeResponseBody>,
@@ -86,15 +89,19 @@ pub fn pty_start(
     let project = registry
         .project(project)
         .ok_or(Refused::NoSuchProject.to_string())?;
-    let command = match &conversation {
-        Some(id) => launcher.resume(&project.folder, id),
-        None => launcher.claude(&project.folder),
+    let command = match (&conversation, &task) {
+        (Some(id), _) => launcher.resume(&project.folder, id),
+        (None, Some(task)) => launcher.with_task(&project.folder, task),
+        (None, None) => launcher.claude(&project.folder),
     };
     let command = command.map_err(|error| error.to_string())?;
     let (output, exit) = (send_output(on_output), send_exit(on_exit));
-    registry
-        .create(project.id, command, Size { rows, cols }, output, exit)
-        .map_err(shell_error)
+    let size = Size { rows, cols };
+    let created = match spawned_by {
+        Some(master) => registry.create_child(project.id, master, command, size, output, exit),
+        None => registry.create(project.id, command, size, output, exit),
+    };
+    created.map_err(shell_error)
 }
 
 /// Starts the login shell as a new terminal of `project`, in the project's folder.
