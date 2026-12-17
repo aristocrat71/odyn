@@ -3,9 +3,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use odyn_core::SessionId;
 use odyn_core::hooks;
 use odyn_core::master::{self, Master};
+use odyn_core::{CommandBuilder, Refused, Registry, SessionId, Size, Store};
 
 struct Folder(PathBuf);
 
@@ -74,4 +74,45 @@ fn install_writes_the_files_and_the_launch_uses_them_without_the_subagent_tool()
     assert!(master.launch(Some("--version")).is_err());
     let written = fs::read_to_string(data.0.join("master-instructions.md")).unwrap();
     assert!(written.contains("master agent"));
+}
+
+#[test]
+fn the_master_project_comes_first_keeps_its_name_and_holds_one_agent() {
+    let data = folder();
+    let registry = Registry::open(Store::new(data.0.join("store.json")));
+    let tablo = registry.add_project(Path::new("/tmp"));
+    let master = registry.pin_master(&data.0);
+    assert_eq!(master.name, "Master");
+    assert_eq!(registry.projects()[0].id, master.id);
+    assert_eq!(
+        registry.rename_project(master.id, "Boss"),
+        Err(Refused::Pinned)
+    );
+    assert_eq!(
+        registry.remove_project(master.id, true),
+        Err(Refused::Pinned)
+    );
+    assert_eq!(registry.master(), None);
+
+    let size = Size { rows: 24, cols: 80 };
+    let start = || {
+        registry.create(
+            master.id,
+            CommandBuilder::new("/usr/bin/true"),
+            size,
+            |_| {},
+            |_| {},
+        )
+    };
+    let agent = start().unwrap();
+    assert_eq!(registry.master(), Some(agent.id));
+    assert_eq!(registry.may_add_agent(master.id), Err(Refused::OneMaster));
+    assert!(start().is_err());
+    assert!(registry.may_add_agent(tablo.id).is_ok());
+    registry.stop_all();
+
+    let again = Registry::open(Store::new(data.0.join("store.json")));
+    assert_eq!(again.pin_master(&data.0).id, master.id);
+    assert_eq!(again.projects().len(), 2);
+    assert_eq!(again.master(), Some(agent.id));
 }

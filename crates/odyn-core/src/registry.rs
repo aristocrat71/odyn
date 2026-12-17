@@ -9,6 +9,7 @@ use serde::Serialize;
 
 use crate::details::{Details, Update};
 use crate::launch;
+use crate::master;
 use crate::name;
 use crate::notice::{Message, PROJECT_ENV, SESSION_ENV};
 use crate::pty::{CommandBuilder, Exit, Size};
@@ -107,6 +108,8 @@ struct Inner {
     status_watcher: Option<StatusWatcher>,
     details_watcher: Option<DetailsWatcher>,
     resume_watcher: Option<ResumeWatcher>,
+    /// The built-in project of the master agent.
+    master: Option<ProjectId>,
 }
 
 /// One lock for projects and sessions, so a rule about both sees one state.
@@ -189,8 +192,44 @@ impl Registry {
         lock(&self.inner).projects.get(id).cloned()
     }
 
+    /// Makes `folder` the Master project, in the first tab, named "Master" if that is free.
+    pub fn pin_master(&self, folder: &Path) -> Project {
+        let mut inner = lock(&self.inner);
+        let added = inner.projects.add(folder);
+        let project = inner
+            .projects
+            .rename(added.id, master::NAME)
+            .unwrap_or(added);
+        inner.projects.pin(project.id);
+        inner.master = Some(project.id);
+        inner.save();
+        project
+    }
+
+    pub fn master_project(&self) -> Option<ProjectId> {
+        lock(&self.inner).master
+    }
+
+    /// The master agent: the agent of the Master project.
+    pub fn master(&self) -> Option<SessionId> {
+        let inner = lock(&self.inner);
+        let project = inner.master?;
+        let mut agents = inner.entries.iter().filter(|e| e.is_agent());
+        agents
+            .find(|entry| entry.info.project == project)
+            .map(|entry| entry.info.id)
+    }
+
+    /// Refuses a second agent in the Master project.
+    pub fn may_add_agent(&self, project: ProjectId) -> Result<(), Refused> {
+        lock(&self.inner).may_add_agent(project)
+    }
+
     pub fn rename_project(&self, id: ProjectId, name: &str) -> Result<Project, Refused> {
         let mut inner = lock(&self.inner);
+        if inner.master == Some(id) {
+            return Err(Refused::Pinned);
+        }
         let renamed = inner.projects.rename(id, name)?;
         inner.save();
         Ok(renamed)
@@ -201,6 +240,9 @@ impl Registry {
     pub fn remove_project(&self, id: ProjectId, close_sessions: bool) -> Result<Project, Refused> {
         let (project, closed) = {
             let mut inner = lock(&self.inner);
+            if inner.master == Some(id) {
+                return Err(Refused::Pinned);
+            }
             let agent = |entry: &&Entry| entry.info.project == id && entry.is_agent();
             let count = inner.entries.iter().filter(agent).count();
             if count > 0 && !close_sessions && inner.projects.get(id).is_some() {
@@ -283,6 +325,11 @@ impl Registry {
                 ));
             }
         };
+        if kind == SessionKind::Agent
+            && let Err(refused) = inner.may_add_agent(project)
+        {
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, refused));
+        }
         let taken = inner.names_in(project, kind, None);
         let name = match kind {
             SessionKind::Agent => name::for_session(&taken),
@@ -575,6 +622,15 @@ fn unlink(command: &mut CommandBuilder) {
 }
 
 impl Inner {
+    fn may_add_agent(&self, project: ProjectId) -> Result<(), Refused> {
+        let here = |entry: &Entry| entry.info.project == project && entry.is_agent();
+        if self.master == Some(project) && self.entries.iter().any(here) {
+            Err(Refused::OneMaster)
+        } else {
+            Ok(())
+        }
+    }
+
     /// Records the exit of run `run` of a session. An exit with no `SessionEnd` hook
     /// before it gives the status "ended" too.
     fn exited(&mut self, id: SessionId, run: u32, exit: Exit) {
