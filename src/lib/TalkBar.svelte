@@ -31,6 +31,9 @@
     project: string | null;
     /** Types into the box of the agent `id`, which need not be open any more. */
     ontype: (id: string, bytes: string) => void;
+    /** The terminal panel shows. */
+    shells: boolean;
+    ontoggleshells: () => void;
   };
   let {
     platform,
@@ -45,6 +48,8 @@
     queued,
     background,
     ontype,
+    shells,
+    ontoggleshells,
   }: Props = $props();
 
   /** How long Claude Code gets to pick its count of background work before Enter opens it. */
@@ -315,6 +320,21 @@
     {onpaste}
     oninput={() => (browse = null)}
   ></textarea>
+  <button
+    type="button"
+    class="term"
+    tabindex="-1"
+    aria-label="Terminal"
+    aria-pressed={shells}
+    title="{shells ? 'Hide' : 'Show'} the terminal ({platform === 'mac' ? '⌃`' : 'Ctrl+`'})"
+    onmousedown={(event) => event.preventDefault()}
+    onclick={ontoggleshells}
+  >
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" />
+      <path d="M4.5 6l2 2-2 2M8.5 10.5h3" />
+    </svg>
+  </button>
 </div>
 
 <style>
@@ -436,6 +456,29 @@
     font: inherit;
     font-size: 14px;
     line-height: 21px;
+  }
+  .term {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    margin-bottom: 9px;
+    border-radius: var(--radius);
+    color: var(--dim);
+  }
+  .term:hover,
+  .term[aria-pressed="true"] {
+    color: var(--ink);
+    background: var(--bg);
+  }
+  .term svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
   #cmd::placeholder {
     color: var(--dim);

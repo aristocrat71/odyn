@@ -639,6 +639,8 @@
       onsend={sendCommand}
       onkey={sendKeys}
       onodyn={odyn}
+      shells={shellsShown}
+      ontoggleshells={() => shells?.flip()}
     />
   </div>
   <Shells

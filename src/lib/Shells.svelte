@@ -74,6 +74,14 @@
     else void create();
   }
 
+  /** The button: shows the panel with the keys, or hides it. */
+  export function flip() {
+    if (!shown) return toggle();
+    const keys = hasKeys();
+    shown = false;
+    if (keys) leave();
+  }
+
   /** Starts a shell in the open project, in front, with the keys. */
   export async function create() {
     const project = projectId;
