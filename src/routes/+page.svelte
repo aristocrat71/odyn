@@ -153,6 +153,7 @@
     if (action === "add-project") return void addProject();
     if (action === "close-agent") return open && close(open.id);
     if (action === "next-waiting") return openNextWaiting();
+    if (typeof action === "string" || "shell" in action) return;
     if ("cycle" in action) return cycleAgents(action.cycle);
     const wanted = projects[action.project];
     if (wanted) show(wanted.id);
