@@ -40,6 +40,9 @@ fn the_master_may_run_odyn_cli_agent_and_has_odyns_hooks() {
     assert_eq!(settings["permissions"]["allow"], serde_json::json!([rule]));
     assert_eq!(settings["hooks"], hooks::settings(cli, None)["hooks"]);
     let text = master::instructions(cli);
+    for model in odyn_core::choice::MODELS {
+        assert!(text.contains(&format!("`{model}`")), "{model}");
+    }
     assert!(
         text.contains("`'/Applications/My Odyn.app/odyn-cli' agent list"),
         "{text}"
