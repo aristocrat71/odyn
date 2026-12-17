@@ -78,7 +78,7 @@ fn a_running_agent_has_its_report_and_its_conversation_on_the_card() {
     let expected = json!({
         "id": SESSION, "project": "tablo", "name": "Fix resize", "status": "waiting",
         "tool": "Bash", "reason": "permission", "since": "2026-12-17T09:05:00Z",
-        "title": "Resize bug", "branch": "main",
+        "title": "Resize bug", "branch": "main", "spawned_by": null,
         "project_id": PROJECT, "folder": "/work/tablo", "created_at": AT,
         "model": "Opus 5.5", "context": 42, "first_prompt": "fix the resize",
         "last_prompt": "and the tests", "conversation": "5f1c2e0a",

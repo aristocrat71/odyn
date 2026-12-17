@@ -23,6 +23,8 @@ pub struct Card {
     pub since: Option<Timestamp>,
     pub title: String,
     pub branch: Option<String>,
+    /// The master agent that started this one. Empty for one that the owner started.
+    pub spawned_by: Option<SessionId>,
 }
 
 /// The card of `show`: the short card and the rest.
@@ -64,6 +66,7 @@ impl Full {
             since: report.map(|report| report.since),
             title: text(|c| &c.title).unwrap_or_default(),
             branch: details.and_then(|details| details.branch.clone()),
+            spawned_by: info.spawned_by,
         };
         Self {
             card,
