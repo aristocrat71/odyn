@@ -154,7 +154,8 @@
   function odyn(action: OdynAction) {
     if (action === "toggle-shells") return shells?.toggle();
     if (action === "new-shell") return void shells?.create();
-    if (action === "close-shell" || (typeof action === "object" && "shell" in action)) return;
+    if (action === "close-shell") return shells?.closeFront();
+    if (typeof action === "object" && "shell" in action) return shells?.cycle(action.shell);
     if (action === "new-agent") return void newAgent();
     if (action === "add-project") return void addProject();
     if (action === "close-agent") return open && close(open.id);

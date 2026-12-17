@@ -3,6 +3,7 @@
   import Terminal from "$lib/terminal/Terminal.svelte";
   import { shellKey, type OdynAction, type Platform } from "$lib/terminal/keys";
   import * as pty from "$lib/terminal/pty";
+  import { afterClose, stepped } from "$lib/shells";
 
   type Props = {
     projectId: string | null;
@@ -33,13 +34,15 @@
 
   let panel: HTMLElement;
   let shells: Shell[] = $state([]);
+  /** The tab in front, per project. */
+  const fronts: Record<string, string> = $state({});
   const panes: Record<string, Terminal | undefined> = $state({});
   const live = new Map<string, Live>();
   const resizing = new Map<string, ReturnType<typeof setTimeout>>();
   let problem: string | null = $state(null);
 
   const here = $derived(shells.filter((shell) => shell.project === projectId));
-  const front = $derived(here[0]);
+  const front = $derived(here.find((shell) => shell.id === fronts[projectId ?? ""]) ?? here[0]);
 
   $effect(() => {
     const gone = shells.filter((shell) => !projects.includes(shell.project));
@@ -71,12 +74,11 @@
     else void create();
   }
 
-  /** Starts the open project's shell, and gives it the keys. */
+  /** Starts a shell in the open project, in front, with the keys. */
   export async function create() {
     const project = projectId;
     if (!project) return;
     shown = true;
-    if (here.length) return void focusFront();
     const entry: Live = { id: "", ready: false, queue: [] };
     const onOutput = (bytes: Uint8Array) => {
       if (entry.ready) panes[entry.id]?.write(bytes);
@@ -98,12 +100,33 @@
     entry.id = id;
     live.set(id, entry);
     shells.push({ id, project, name, title: "" });
+    fronts[project] = id;
     problem = null;
     if (early) ended(id);
     else void focusFront();
   }
 
-  // A shell that ends leaves the panel. The core still lists it until it is closed there.
+  /** ⌘⇧W: stops the shell in front and closes its tab. */
+  export function closeFront() {
+    if (!shown || !front) return;
+    const id = front.id;
+    void pty.closeSession(id);
+    ended(id);
+  }
+
+  /** ⌘⇧[ and ⌘⇧]: brings the previous or the next tab to the front. */
+  export function cycle(step: 1 | -1) {
+    if (!shown || !front || !projectId) return;
+    const next = stepped(ids(), front.id, step);
+    if (next) pick(next);
+  }
+
+  function pick(id: string) {
+    if (projectId) fronts[projectId] = id;
+    void focusFront();
+  }
+
+  // A shell that ends closes its tab. The core still lists it until it is closed there.
   function ended(id: string) {
     if (!live.has(id)) return;
     const keys = hasKeys();
@@ -113,7 +136,15 @@
     else if (keys) leave();
   }
 
+  function ids() {
+    return here.map((shell) => shell.id);
+  }
+
   function forget(id: string) {
+    const project = shells.find((shell) => shell.id === id)?.project;
+    const mine = shells.filter((shell) => shell.project === project).map((shell) => shell.id);
+    const next = project && afterClose(mine, id, fronts[project]);
+    if (project && next) fronts[project] = next;
     live.delete(id);
     clearTimeout(resizing.get(id));
     shells = shells.filter((shell) => shell.id !== id);
@@ -148,6 +179,17 @@
 </script>
 
 <section class="shells" hidden={!shown} bind:this={panel} aria-label="Terminals">
+  <div class="strip" role="tablist">
+    {#each here as shell (shell.id)}
+      <button
+        role="tab"
+        aria-selected={shell.id === front?.id}
+        title={shell.title || shell.name}
+        onclick={() => pick(shell.id)}>{shell.title || shell.name}</button
+      >
+    {/each}
+    <button class="add" title="New terminal" aria-label="New terminal" onclick={create}>+</button>
+  </div>
   {#if problem}
     <p class="problem" role="alert">{problem}</p>
   {:else if !here.length}
@@ -184,6 +226,30 @@
   }
   .shells[hidden] {
     display: none;
+  }
+  .strip {
+    display: flex;
+    gap: 2px;
+    padding: 4px 8px 0;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+    overflow-x: auto;
+  }
+  .strip button {
+    max-width: 24ch;
+    padding: 4px 12px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--dim);
+    border-radius: var(--radius) var(--radius) 0 0;
+  }
+  .strip [aria-selected="true"] {
+    color: var(--ink);
+    background: var(--well);
+  }
+  .strip .add {
+    padding: 4px 10px;
   }
   .empty,
   .problem {
