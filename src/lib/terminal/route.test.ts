@@ -139,7 +139,10 @@ test("the project keys are ⌘ on macOS only, and Ctrl elsewhere only", () => {
   expect(routeKey(key("1", "Digit1", { metaKey: true }), "windows", pane)).toBeNull();
   expect(routeKey(key("1", "Digit1", { metaKey: true }), "linux", pane)).toBeNull();
   expect(routeKey(key("¡", "Digit1", alt), "mac", pane)).toBeNull();
-  expect(routeKey(key("0", "Digit0", { metaKey: true }), "mac", pane)).toBeNull();
+  expect(routeKey(key("0", "Digit0", { metaKey: true }), "mac", pane)).toEqual({
+    odyn: "open-master",
+  });
+  expect(routeKey(key("0", "Digit0", ctrl), "mac", pane)).toBeNull();
   expect(routeKey(key("1", "Numpad1", { metaKey: true }), "mac", pane)).toBeNull();
   expect(routeKey(key("j", "KeyJ", ctrl), "mac", pane)).toBeNull();
   expect(routeKey(key("j", "KeyJ", { metaKey: true }), "windows", pane)).toBeNull();
@@ -153,6 +156,7 @@ test("keyboard layouts: the digit row and the letter decide, not the sign", () =
   // AZERTY types "&" on the 1 key. Its Ctrl+Alt (AltGr) signs are not shortcuts.
   expect(odynKey(key("&", "Digit1", { metaKey: true }), "mac", "pane")).toEqual({ project: 0 });
   expect(odynKey(key("&", "Digit1", ctrl), "windows", "pane")).toEqual({ project: 0 });
+  expect(odynKey(key("à", "Digit0", { metaKey: true }), "mac", "pane")).toBe("open-master");
   expect(odynKey(key("{", "Digit4", { ...ctrl, ...alt }), "windows", "pane")).toBeNull();
   expect(odynKey(key("t", "KeyT", { ...ctrl, ...alt }), "windows", "pane")).toBeNull();
   // Outside macOS the letter stays with Alt, so a layout that moves W still closes with W.

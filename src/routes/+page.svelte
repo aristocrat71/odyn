@@ -43,6 +43,8 @@
   let projects = $state<store.Project[]>([]);
   /** The project whose agents show in the left bar and on the wall. */
   let projectId = $state<string | null>(null);
+  /** The built-in project of the master agent, in the first tab. */
+  let masterId = $state<string | null>(null);
   /** Every agent of every project. */
   let agents = $state<Agent[]>([]);
   /** The agent that is open full screen. Null shows the wall. */
@@ -163,8 +165,9 @@
     if (action === "add-project") return void addProject();
     if (action === "close-agent") return open && close(open.id);
     if (action === "next-waiting") return openNextWaiting();
+    if (action === "open-master") return masterId && show(masterId);
     if ("cycle" in action) return cycleAgents(action.cycle);
-    const wanted = projects[action.project];
+    const wanted = projects.filter((project) => project.id !== masterId)[action.project];
     if (wanted) show(wanted.id);
   }
 
@@ -507,9 +510,11 @@
       for (const info of saved) live.set(info.id, { ready: false, queue: [] });
       agents = saved.map(agentOf);
     });
-    void store.listProjects().then((known) => {
+    void Promise.all([store.listProjects(), store.masterProject()]).then(([known, master]) => {
       projects = known;
-      projectId ??= known[0]?.id ?? null;
+      masterId = master;
+      // The master starts stopped, so Odyn opens on the first project of the owner.
+      projectId ??= (known.find((project) => project.id !== master) ?? known[0])?.id ?? null;
     });
     void store.storeProblem().then((known) => (unsaved = known));
     const watching = store.onStoreProblem((now) => (unsaved = now));
@@ -567,6 +572,7 @@
     {agents}
     {platform}
     openId={projectId}
+    {masterId}
     waiting={waiting.length}
     {listed}
     onlist={() => (panel = listed ? null : "waiting")}

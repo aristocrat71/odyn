@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tally, type Agent } from "$lib/agents";
-  import { shortcut, type Project } from "$lib/projects";
+  import { masterShortcut, shortcut, type Project } from "$lib/projects";
   import type { Platform } from "$lib/terminal/keys";
 
   type Props = {
@@ -15,12 +15,17 @@
     onlist: () => void;
     /** The project whose agents show. */
     openId: string | null;
+    /** The Master project: it has ⌘0, and keeps its name and its place. */
+    masterId: string | null;
     onopen: (id: string) => void;
     onadd: () => void;
     /** The owner asks to rename or remove a project: a double click or a right click. */
     onedit: (id: string, tab: HTMLElement) => void;
   };
-  let { projects, agents, platform, openId, onopen, onadd, onedit, ...list }: Props = $props();
+  let { projects, agents, platform, openId, masterId, onopen, onadd, onedit, ...list }: Props =
+    $props();
+  /** The projects that ⌘1 to ⌘9 open, in order. */
+  const numbered = $derived(projects.filter((project) => project.id !== masterId));
 
   /** The tab whose hover text shows, and where the text goes. */
   let tip = $state<{ id: string; left: number; top: number } | null>(null);
@@ -28,7 +33,12 @@
 
   function edit(event: MouseEvent, id: string) {
     event.preventDefault();
-    onedit(id, event.currentTarget as HTMLElement);
+    if (id !== masterId) onedit(id, event.currentTarget as HTMLElement);
+  }
+
+  function keysOf(project: Project) {
+    if (project.id === masterId) return masterShortcut(platform);
+    return shortcut(numbered.indexOf(project), platform);
   }
 
   function place(tab: HTMLElement) {
@@ -64,8 +74,8 @@
   onfocusout={() => (tip = null)}
   onclick={() => (tip = null)}
 >
-  {#each projects as project, index (project.id)}
-    {@const keys = shortcut(index, platform)}
+  {#each projects as project (project.id)}
+    {@const keys = keysOf(project)}
     {@const { waiting, finished, working } = tally(agents, project.id)}
     <button
       class="ptab"
