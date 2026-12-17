@@ -89,6 +89,9 @@ pub fn pty_start(
     let project = registry
         .project(project)
         .ok_or(Refused::NoSuchProject.to_string())?;
+    registry
+        .may_add_agent(project.id)
+        .map_err(|refused| refused.to_string())?;
     let command = match (&conversation, &task) {
         (Some(id), _) => launcher.resume(&project.folder, id),
         (None, Some(task)) => launcher.with_task(&project.folder, task),

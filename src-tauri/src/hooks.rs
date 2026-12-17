@@ -4,11 +4,12 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use odyn_core::CommandBuilder;
 use odyn_core::hooks::{Hooks, PROGRAM};
 use odyn_core::launch;
+use odyn_core::master::Master;
 use odyn_core::socket::{self, ADDRESS_ENV};
 use odyn_core::statusline;
+use odyn_core::{CommandBuilder, Registry};
 use tauri::{App, Manager};
 
 /// What a new Claude Code gets from Odyn, apart from the ids of its session.
@@ -17,43 +18,81 @@ pub struct Launcher {
     hooks: Option<Hooks>,
     /// Where the hooks send their events: the address that this app listens on.
     socket: Option<PathBuf>,
+    /// Empty when the program that the master runs is missing. There is no Master tab then.
+    master: Option<Master>,
 }
 
-/// Writes the settings file into the data folder. The hook program is `odyn-cli`,
-/// next to the app's own program.
+/// Writes the settings files into the data folder, and pins the Master project. The hook
+/// program is `odyn-cli`, next to the app's own program.
 pub fn install(app: &App) -> Launcher {
-    let hooks = app.path().app_data_dir().map_err(io::Error::other);
-    let hooks = hooks.and_then(|folder| {
-        let app = std::env::current_exe()?;
-        let app = app.canonicalize().unwrap_or(app);
-        let cli = app.parent().unwrap_or(Path::new("")).join(PROGRAM);
-        // No session is known here, so a status line of one project gives no space or timer.
-        let owner = statusline::owner(statusline::config_dir().as_deref(), None);
-        Hooks::install(&folder, &cli, owner.as_ref())
-    });
+    // No session is known here, so a status line of one project gives no space or timer.
+    let owner = statusline::owner(statusline::config_dir().as_deref(), None);
+    let (hooks, master) = match folders(app) {
+        Ok((folder, cli)) => (
+            Hooks::install(&folder, &cli, owner.as_ref()),
+            Master::install(&folder, &cli, owner.as_ref()),
+        ),
+        Err(error) => (
+            Err(io::Error::new(error.kind(), error.to_string())),
+            Err(error),
+        ),
+    };
     if let Err(error) = &hooks {
         eprintln!("Odyn starts Claude Code without its hooks, so agents show no status: {error}");
+    }
+    match &master {
+        Ok(master) => drop(app.state::<Registry>().pin_master(&master.folder)),
+        Err(error) => eprintln!("Odyn has no master agent: {error}"),
     }
     Launcher {
         hooks: hooks.ok(),
         socket: socket::default_address(),
+        master: master.ok(),
     }
+}
+
+/// Odyn's data folder, and the program `odyn-cli` next to the app's own program.
+fn folders(app: &App) -> io::Result<(PathBuf, PathBuf)> {
+    let data = app.path().app_data_dir().map_err(io::Error::other)?;
+    let program = std::env::current_exe()?;
+    let program = program.canonicalize().unwrap_or(program);
+    Ok((
+        data,
+        program.parent().unwrap_or(Path::new("")).join(PROGRAM),
+    ))
 }
 
 impl Launcher {
     /// Claude Code in `folder`, with the hooks if they are still there.
     pub fn claude(&self, folder: &Path) -> io::Result<CommandBuilder> {
+        if let Some(master) = self.master_of(folder) {
+            return self.linked(master.launch(None)?);
+        }
         self.linked(launch::claude(folder, self.settings())?)
     }
 
     /// Claude Code in `folder`, with `task` as its first prompt.
     pub fn with_task(&self, folder: &Path, task: &str) -> io::Result<CommandBuilder> {
+        if self.master_of(folder).is_some() {
+            let message = "The master agent starts in its tab, with no task.";
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, message));
+        }
         self.linked(launch::with_task(folder, task, self.settings())?)
     }
 
     /// Claude Code in `folder`, with the conversation `id` continued.
     pub fn resume(&self, folder: &Path, id: &str) -> io::Result<CommandBuilder> {
+        if let Some(master) = self.master_of(folder) {
+            return self.linked(master.launch(Some(id))?);
+        }
         self.linked(launch::resume(folder, id, self.settings())?)
+    }
+
+    /// The master, when `folder` is its folder.
+    fn master_of(&self, folder: &Path) -> Option<&Master> {
+        self.master
+            .as_ref()
+            .filter(|master| master.folder == folder)
     }
 
     fn settings(&self) -> Option<&Path> {

@@ -97,7 +97,7 @@ fn respond(app: &AppHandle, request: Request) -> Answer {
         Ask::New { project, task } => start(app, request.caller, &project, task),
         Ask::Send { id, text } => {
             let registry = app.state::<Registry>();
-            match steer::send(&registry, request.caller, master(), id, &text) {
+            match steer::send(&registry, request.caller, registry.master(), id, &text) {
                 Ok(()) => Answer::Data(json!({ "sent": id })),
                 Err(refusal) => Answer::Error(refusal),
             }
@@ -130,7 +130,8 @@ fn read(app: &AppHandle, id: SessionId, last: usize) -> Answer {
 
 /// Asks the page to start the agent, and waits for its answer.
 fn start(app: &AppHandle, caller: Option<SessionId>, project: &str, task: String) -> Answer {
-    let project = match steer::may_start(&app.state::<Registry>(), caller, master(), project) {
+    let registry = app.state::<Registry>();
+    let project = match steer::may_start(&registry, caller, registry.master(), project) {
         Ok(project) => project,
         Err(refusal) => return Answer::Error(refusal),
     };
@@ -173,11 +174,6 @@ pub fn agent_born(app: AppHandle, request: u64, id: Option<SessionId>, error: Op
     if let Some(waiting) = births.waiting().remove(&request) {
         let _ = waiting.send(born);
     }
-}
-
-/// There is no master agent yet, so every agent is refused.
-fn master() -> Option<SessionId> {
-    None
 }
 
 fn cards(app: &AppHandle) -> Vec<Full> {

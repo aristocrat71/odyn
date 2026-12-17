@@ -57,6 +57,7 @@ pub fn run() {
             image::image_save,
             project::project_add,
             project::project_list,
+            project::project_master,
             project::project_rename,
             project::project_remove,
             pty::pty_start,
