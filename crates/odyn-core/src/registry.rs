@@ -231,7 +231,7 @@ impl Registry {
         self.start(project, kind, command, size, on_output, on_exit)
     }
 
-    /// Starts `command` as a new shell of `project`, named "Terminal 1", "Terminal 2".
+    /// Starts `command` as a new shell of `project`, named "tty1", "tty2".
     pub fn create_shell(
         &self,
         project: ProjectId,

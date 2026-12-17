@@ -86,9 +86,9 @@ pub fn for_session(taken: &[&str]) -> String {
     names.find(|name| !is_taken(name, taken)).expect("endless")
 }
 
-/// The name of a new shell: "Terminal 1", or the first free number after it.
+/// The name of a new shell: "tty1", or the first free number after it.
 pub fn for_shell(taken: &[&str]) -> String {
-    let mut names = (1..).map(|n| format!("Terminal {n}"));
+    let mut names = (1..).map(|n| format!("tty{n}"));
     names.find(|name| !is_taken(name, taken)).expect("endless")
 }
 
@@ -125,9 +125,9 @@ mod tests {
 
     #[test]
     fn a_new_shell_is_a_terminal_with_the_first_free_number() {
-        assert_eq!(for_shell(&[]), "Terminal 1");
-        assert_eq!(for_shell(&["terminal 1", "Terminal 3"]), "Terminal 2");
-        assert_eq!(for_shell(&["Untitled"]), "Terminal 1");
+        assert_eq!(for_shell(&[]), "tty1");
+        assert_eq!(for_shell(&["TTY1", "tty3"]), "tty2");
+        assert_eq!(for_shell(&["Untitled"]), "tty1");
     }
 
     #[test]

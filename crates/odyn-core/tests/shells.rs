@@ -91,9 +91,9 @@ fn shells_are_named_terminals_apart_from_the_agents() {
     let one = shell(&registry, project, script("sleep 300"));
     let two = shell(&registry, project, script("sleep 300"));
     assert_eq!(first.name, "Untitled");
-    assert_eq!([one.name, two.name.clone()], ["Terminal 1", "Terminal 2"]);
+    assert_eq!([one.name, two.name.clone()], ["tty1", "tty2"]);
 
-    assert!(registry.rename_session(two.id, "terminal 1").is_err());
+    assert!(registry.rename_session(two.id, "TTY1").is_err());
     assert_eq!(
         registry.rename_session(two.id, "Untitled").unwrap().name,
         "Untitled"
