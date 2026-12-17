@@ -405,6 +405,8 @@
   /** Puts the keys in the talk bar, unless the owner types in another field or a panel. */
   function focusTalk() {
     if (editing || panel || document.activeElement instanceof HTMLInputElement) return;
+    // An agent that finishes must not take the keys out of a half-typed command.
+    if (document.activeElement?.closest(".shells")) return;
     void tick().then(() => talk?.focus());
   }
 
