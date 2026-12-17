@@ -282,24 +282,44 @@
    * With `conversation`, the agent continues that saved conversation of Claude Code. */
   async function create(inProject: string, conversation: string | null = null) {
     problem = null;
+    try {
+      await startAgent(inProject, inProject === projectId, conversation);
+    } catch (error) {
+      fail(String(error), inProject);
+    }
+  }
+
+  /** Starts the agent that `odyn-cli agent new` asked for, with no change on screen. */
+  async function born({ request, project, task, spawned_by }: pty.Birth) {
+    try {
+      const id = await startAgent(project, false, null, { task, spawnedBy: spawned_by });
+      pty.answerBirth(request, id, null);
+    } catch (error) {
+      pty.answerBirth(request, null, String(error));
+    }
+  }
+
+  /** Starts an agent, opened full screen when `large`. Gives its id. */
+  async function startAgent(
+    inProject: string,
+    large: boolean,
+    conversation: string | null,
+    task: pty.Task | null = null,
+  ) {
     const queue: Uint8Array[] = [];
     let id = "";
     let early: pty.Ended | undefined;
     const onOutput = (bytes: Uint8Array) => (id ? write(id, bytes) : queue.push(bytes));
     const onExit = (ended: pty.Ended) => (id ? exited(id, ended, true) : (early = ended));
-    try {
-      const large = inProject === projectId;
-      const size = startSize(large);
-      const session = await pty.startClaude(inProject, size, onOutput, onExit, conversation);
-      conversations = conversations.filter((one) => one.id !== conversation);
-      id = session.info.id;
-      live.set(id, { session, ready: false, queue });
-      agents.push(agentOf(session.info));
-      if (large) openAgent(id);
-      if (early) exited(id, early, true);
-    } catch (error) {
-      fail(String(error), inProject);
-    }
+    const size = startSize(large);
+    const session = await pty.startClaude(inProject, size, onOutput, onExit, conversation, task);
+    conversations = conversations.filter((one) => one.id !== conversation);
+    id = session.info.id;
+    live.set(id, { session, ready: false, queue });
+    agents.push(agentOf(session.info));
+    if (large) openAgent(id);
+    if (early) exited(id, early, true);
+    return id;
   }
 
   /** Shows why a start failed, on the wall of the agent's project. `again` offers a new agent. */
@@ -514,7 +534,8 @@
       const agent = agents.find((agent) => agent.id === id);
       if (agent) agent.resumable = true;
     });
-    const all = [listening, watching, reporting, detailing, resuming];
+    const births = pty.onBirth((birth) => void born(birth));
+    const all = [listening, watching, reporting, detailing, resuming, births];
     return () => all.forEach((on) => void on.then((unlisten) => unlisten()));
   });
 </script>

@@ -17,6 +17,8 @@ export type SessionInfo = {
   state: { type: "running" } | { type: "stopped" } | { type: "exited"; code: number | null };
   /** True when the core knows the session's conversation of Claude Code. */
   resumable: boolean;
+  /** The master agent that started this one. Null for one that the owner started. */
+  spawned_by: string | null;
 };
 
 export type Session = {
@@ -70,6 +72,9 @@ async function start(command: string, args: object, onOutput: OnOutput, onExit: 
   return session;
 }
 
+/** A first prompt, and the master agent that asked for it. */
+export type Task = { task: string; spawnedBy: string | null };
+
 /** Starts Claude Code as a new session of a project. A rejection carries a sentence for the owner. */
 export function startClaude(
   project: string,
@@ -77,8 +82,10 @@ export function startClaude(
   onOutput: OnOutput,
   onExit: OnExit,
   conversation: string | null = null,
+  task: Task | null = null,
 ) {
-  return start("pty_start", { project, conversation, ...size }, onOutput, onExit);
+  const args = { project, conversation, task: task?.task, spawnedBy: task?.spawnedBy, ...size };
+  return start("pty_start", args, onOutput, onExit);
 }
 
 /** Starts the login shell as a new terminal of a project, in the project's folder. */
@@ -135,4 +142,17 @@ export function onDetails(on: (change: DetailsChange) => void) {
 /** Calls `on` with the id of a session that became resumable. Gives the unlisten. */
 export function onResumable(on: (id: string) => void) {
   return listen<{ id: string }>("session-resumable", (event) => on(event.payload.id));
+}
+
+/** A request of `odyn-cli agent new`: start an agent in `project` with `task`. */
+export type Birth = { request: number; project: string; task: string; spawned_by: string | null };
+
+/** Calls `on` with each request to start an agent. Gives the unlisten. */
+export function onBirth(on: (birth: Birth) => void) {
+  return listen<Birth>("agent-new", (event) => on(event.payload));
+}
+
+/** Answers a request to start an agent: the new agent's id, or why it did not start. */
+export function answerBirth(request: number, id: string | null, error: string | null) {
+  call("agent_born", { request, id, error });
 }
