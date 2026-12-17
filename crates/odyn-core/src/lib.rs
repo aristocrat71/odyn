@@ -22,6 +22,7 @@ pub mod statusline;
 pub mod steer;
 pub mod store;
 pub mod timestamp;
+pub mod transcript;
 
 pub use details::Details;
 pub use event::{AttentionReason, Event, EventKind, InputSource, SessionStatus};
