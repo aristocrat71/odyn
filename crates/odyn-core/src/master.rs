@@ -11,15 +11,25 @@ use crate::hooks;
 use crate::launch;
 use crate::pty::CommandBuilder;
 
-/// The Master project's folder, inside Odyn's data folder. The master agent works here.
-pub const FOLDER: &str = "master";
 pub const NAME: &str = "Master";
+/// The name of the master agent. Claude Code's titles do not change it.
+pub const ORCHESTRATOR: &str = "Orchestrator";
 const INSTRUCTIONS: &str = "master-instructions.md";
 const SETTINGS: &str = "master-settings.json";
 
 /// The command that the master runs, as a shell command.
 pub fn agent_command(cli: &Path) -> String {
     hooks::run(cli, "agent")
+}
+
+/// Where the master agent works: the owner's Projects folder, else the home folder.
+pub fn folder(home: &Path) -> PathBuf {
+    let projects = home.join("Projects");
+    if projects.is_dir() {
+        projects
+    } else {
+        home.to_path_buf()
+    }
 }
 
 /// The text added to Claude Code's own system prompt.
@@ -66,15 +76,19 @@ pub struct Master {
 }
 
 impl Master {
-    /// Writes the master's files into `data`, Odyn's data folder. `cli` is the program
-    /// that the master runs. Without it there is no master.
-    pub fn install(data: &Path, cli: &Path, owner: Option<&Value>) -> io::Result<Self> {
+    /// Writes the master's files into `data`, Odyn's data folder. The master works in
+    /// `folder`. `cli` is the program that the master runs. Without it there is no master.
+    pub fn install(
+        data: &Path,
+        folder: PathBuf,
+        cli: &Path,
+        owner: Option<&Value>,
+    ) -> io::Result<Self> {
         if !cli.is_file() {
             let message = format!("there is no program {}", cli.display());
             return Err(io::Error::new(io::ErrorKind::NotFound, message));
         }
-        let folder = data.join(FOLDER);
-        fs::create_dir_all(&folder)?;
+        fs::create_dir_all(data)?;
         let instructions = data.join(INSTRUCTIONS);
         fs::write(&instructions, self::instructions(cli))?;
         let settings = data.join(SETTINGS);

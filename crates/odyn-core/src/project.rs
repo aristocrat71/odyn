@@ -31,6 +31,8 @@ pub enum Refused {
     Pinned,
     /// The Master project already has its agent.
     OneMaster,
+    /// The master agent keeps its name, and cannot be closed.
+    Orchestrator,
 }
 
 impl fmt::Display for Refused {
@@ -43,6 +45,7 @@ impl fmt::Display for Refused {
             Self::HasSessions(count) => write!(f, "The project still has {count} agents."),
             Self::Pinned => write!(f, "The Master tab cannot be renamed or removed."),
             Self::OneMaster => write!(f, "The Master tab holds one agent, and it has one."),
+            Self::Orchestrator => write!(f, "The orchestrator keeps its name and its tab."),
         }
     }
 }

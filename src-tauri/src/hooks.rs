@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use odyn_core::hooks::{Hooks, PROGRAM};
 use odyn_core::launch;
-use odyn_core::master::Master;
+use odyn_core::master::{self, Master};
 use odyn_core::socket::{self, ADDRESS_ENV};
 use odyn_core::statusline;
 use odyn_core::{CommandBuilder, Registry};
@@ -27,10 +27,14 @@ pub struct Launcher {
 pub fn install(app: &App) -> Launcher {
     // No session is known here, so a status line of one project gives no space or timer.
     let owner = statusline::owner(statusline::config_dir().as_deref(), None);
+    let home = app.path().home_dir();
     let (hooks, master) = match folders(app) {
         Ok((folder, cli)) => (
             Hooks::install(&folder, &cli, owner.as_ref()),
-            Master::install(&folder, &cli, owner.as_ref()),
+            home.map_err(io::Error::other).and_then(|home| {
+                forget(app, &folder.join("master"));
+                Master::install(&folder, master::folder(&home), &cli, owner.as_ref())
+            }),
         ),
         Err(error) => (
             Err(io::Error::new(error.kind(), error.to_string())),
@@ -48,6 +52,15 @@ pub fn install(app: &App) -> Launcher {
         hooks: hooks.ok(),
         socket: socket::default_address(),
         master: master.ok(),
+    }
+}
+
+/// Removes the Master project of an earlier build, which worked in Odyn's data folder.
+fn forget(app: &App, old: &Path) {
+    let registry = app.state::<Registry>();
+    let projects = registry.projects();
+    if let Some(project) = projects.iter().find(|project| project.folder == old) {
+        let _ = registry.remove_project(project.id, true);
     }
 }
 

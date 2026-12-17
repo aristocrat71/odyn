@@ -50,10 +50,12 @@ fn the_master_may_run_odyn_cli_agent_and_has_odyns_hooks() {
 fn install_writes_the_files_and_the_launch_uses_them_without_the_subagent_tool() {
     let data = folder();
     let cli = data.0.join("odyn-cli");
-    assert!(Master::install(&data.0, &cli, None).is_err());
+    let work = data.0.join("work");
+    fs::create_dir(&work).unwrap();
+    assert!(Master::install(&data.0, work.clone(), &cli, None).is_err());
     fs::write(&cli, "").unwrap();
-    let master = Master::install(&data.0, &cli, None).unwrap();
-    assert!(master.folder.is_dir());
+    let master = Master::install(&data.0, work.clone(), &cli, None).unwrap();
+    assert_eq!(master.folder, work);
 
     let started = script(&master, None);
     let quoted = |name: &str| format!("'{}'", data.0.join(name).display());
@@ -77,6 +79,14 @@ fn install_writes_the_files_and_the_launch_uses_them_without_the_subagent_tool()
 }
 
 #[test]
+fn the_master_works_in_the_projects_folder_if_there_is_one() {
+    let home = folder();
+    assert_eq!(master::folder(&home.0), home.0);
+    fs::create_dir(home.0.join("Projects")).unwrap();
+    assert_eq!(master::folder(&home.0), home.0.join("Projects"));
+}
+
+#[test]
 fn the_master_project_comes_first_keeps_its_name_and_holds_one_agent() {
     let data = folder();
     let registry = Registry::open(Store::new(data.0.join("store.json")));
@@ -92,27 +102,27 @@ fn the_master_project_comes_first_keeps_its_name_and_holds_one_agent() {
         registry.remove_project(master.id, true),
         Err(Refused::Pinned)
     );
-    assert_eq!(registry.master(), None);
 
-    let size = Size { rows: 24, cols: 80 };
-    let start = || {
-        registry.create(
-            master.id,
-            CommandBuilder::new("/usr/bin/true"),
-            size,
-            |_| {},
-            |_| {},
-        )
-    };
-    let agent = start().unwrap();
-    assert_eq!(registry.master(), Some(agent.id));
+    let agent = registry.master().unwrap();
+    let orchestrator = registry.info(agent).unwrap();
+    assert_eq!(orchestrator.name, "Orchestrator");
+    assert_eq!(
+        registry.rename_session(agent, "Boss"),
+        Err(Refused::Orchestrator)
+    );
+    assert!(!registry.close(agent));
     assert_eq!(registry.may_add_agent(master.id), Err(Refused::OneMaster));
-    assert!(start().is_err());
+    let size = Size { rows: 24, cols: 80 };
+    let command = CommandBuilder::new("/usr/bin/true");
+    assert!(
+        registry
+            .create(master.id, command, size, |_| {}, |_| {})
+            .is_err()
+    );
     assert!(registry.may_add_agent(tablo.id).is_ok());
-    registry.stop_all();
 
     let again = Registry::open(Store::new(data.0.join("store.json")));
     assert_eq!(again.pin_master(&data.0).id, master.id);
     assert_eq!(again.projects().len(), 2);
-    assert_eq!(again.master(), Some(agent.id));
+    assert_eq!(again.master(), Some(agent));
 }

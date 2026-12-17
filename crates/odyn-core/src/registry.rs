@@ -202,6 +202,7 @@ impl Registry {
             .unwrap_or(added);
         inner.projects.pin(project.id);
         inner.master = Some(project.id);
+        inner.orchestrator(&project);
         inner.save();
         project
     }
@@ -400,6 +401,9 @@ impl Registry {
         let found = inner.entries.iter().position(|entry| entry.info.id == id);
         let at = found.ok_or(Refused::NoSuchSession)?;
         let info = &inner.entries[at].info;
+        if inner.is_orchestrator(info) {
+            return Err(Refused::Orchestrator);
+        }
         let taken = inner.names_in(info.project, info.kind, Some(id));
         let name = name::checked(name, &taken)?;
         inner.entries[at].info.name = name;
@@ -497,6 +501,7 @@ impl Registry {
         let removed = {
             let mut inner = lock(&self.inner);
             let at = inner.entries.iter().position(|entry| entry.info.id == id);
+            let at = at.filter(|at| !inner.is_orchestrator(&inner.entries[*at].info));
             let removed = at.map(|at| inner.entries.remove(at));
             if removed.is_some() {
                 inner.save();
@@ -622,6 +627,28 @@ fn unlink(command: &mut CommandBuilder) {
 }
 
 impl Inner {
+    fn is_orchestrator(&self, info: &SessionInfo) -> bool {
+        Some(info.project) == self.master && info.kind == SessionKind::Agent
+    }
+
+    /// Gives the Master project its one agent, stopped, named "Orchestrator".
+    fn orchestrator(&mut self, project: &Project) {
+        let here = |entry: &Entry| entry.info.project == project.id && entry.is_agent();
+        if let Some(entry) = self.entries.iter_mut().find(|entry| here(entry)) {
+            entry.info.name = master::ORCHESTRATOR.into();
+            return;
+        }
+        self.entries.push(Entry::stopped(SavedSession {
+            id: SessionId::generate(),
+            project: project.id,
+            name: master::ORCHESTRATOR.into(),
+            folder: project.folder.clone(),
+            created_at: Timestamp::now(),
+            claude_session_id: None,
+            spawned_by: None,
+        }));
+    }
+
     fn may_add_agent(&self, project: ProjectId) -> Result<(), Refused> {
         let here = |entry: &Entry| entry.info.project == project && entry.is_agent();
         if self.master == Some(project) && self.entries.iter().any(here) {
