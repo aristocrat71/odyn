@@ -13,6 +13,7 @@
   import { agentOf, fullName, glyph, startLabel, statusLabel, type Agent } from "$lib/agents";
   import { nextWaiting, waitingList } from "$lib/attention";
   import { listConversations, type Conversation } from "$lib/search";
+  import { Notes } from "$lib/notes";
   import { send as sendPieces, type Piece } from "$lib/pictures";
   import { isOwnerNamed, keepTopic, markOwnerNamed, nameChoices } from "$lib/title";
   import { titleName, titleTopic } from "$lib/title";
@@ -292,6 +293,19 @@
     }
   }
 
+  const notes = new Notes();
+
+  /** Sends the master agent the news of its children, unless it cannot take it now. */
+  function sendNotes() {
+    const master = agents.find((agent) => agent.project === masterId);
+    const session = master && live.get(master.id)?.session;
+    const stopped = !session || master.status !== "running";
+    const asking = master?.report?.reason === "permission";
+    const typed = Boolean(master && panes[master.id]?.typed());
+    const note = notes.take(Date.now(), { stopped, asking, typed });
+    if (note) session?.send(note);
+  }
+
   /** Starts the agent that `odyn-cli agent new` asked for, with no change on screen. */
   async function born({ request, project, task, spawned_by }: pty.Birth) {
     try {
@@ -540,8 +554,13 @@
       if (agent) agent.resumable = true;
     });
     const births = pty.onBirth((birth) => void born(birth));
-    const all = [listening, watching, reporting, detailing, resuming, births];
-    return () => all.forEach((on) => void on.then((unlisten) => unlisten()));
+    const noting = pty.onNote((line) => notes.add(line, Date.now()));
+    const sending = setInterval(sendNotes, 1000);
+    const all = [listening, watching, reporting, detailing, resuming, births, noting];
+    return () => {
+      clearInterval(sending);
+      all.forEach((on) => void on.then((unlisten) => unlisten()));
+    };
   });
 </script>
 

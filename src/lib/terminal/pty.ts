@@ -156,3 +156,8 @@ export function onBirth(on: (birth: Birth) => void) {
 export function answerBirth(request: number, id: string | null, error: string | null) {
   call("agent_born", { request, id, error });
 }
+
+/** Calls `on` with each line for the master agent: news of one of its children. */
+export function onNote(on: (line: string) => void) {
+  return listen<{ line: string }>("master-note", (event) => on(event.payload.line));
+}
