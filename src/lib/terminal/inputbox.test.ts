@@ -1,6 +1,7 @@
 // @ts-expect-error bun has the test runner built in, and its types are not installed
 import { expect, test } from "bun:test";
-import { backgroundTasks, coverEnd, inputBox, queueHint, suggestionOf } from "./inputbox";
+import { backgroundTasks, coverEnd, holdsText, inputBox, queueHint } from "./inputbox";
+import { suggestionOf } from "./inputbox";
 
 const COLS = 100;
 const RULE = "─".repeat(COLS);
@@ -75,6 +76,12 @@ test("the suggested prompt is the dim text in Claude Code's box", () => {
   // A suggestion over two rows reads as one line.
   const next = [{ char: " ", dim: false }, ...row("and push", true).slice(2)];
   expect(suggestionOf([row("commit the fix", true), next])).toBe("commit the fix and push");
+});
+
+test("only text that is not dim is text of the owner's in the box", () => {
+  expect(holdsText([row("run the tests", true)])).toBe(false);
+  expect(holdsText([row("", false), row("  ", false)])).toBe(false);
+  expect(holdsText([row("", false), row("half typed", false)])).toBe(true);
 });
 
 test("plain spaces between the dim words stay in the suggestion", () => {
