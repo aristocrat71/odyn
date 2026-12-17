@@ -38,9 +38,14 @@ pub enum Ask {
         last: Option<usize>,
     },
     /// Starts an agent in `project`, named or by id, with `task` as its first prompt.
+    /// Without `model` or `effort`, Claude Code's own default applies.
     New {
         project: String,
         task: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effort: Option<String>,
     },
     /// Types `text` into the agent `id` as the input bar does.
     Send {

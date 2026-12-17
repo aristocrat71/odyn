@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::choice::Choice;
 use crate::conversations::{Conversation, Conversations};
 use crate::registry::{Reported, RunState, SessionInfo, SessionKind};
 use crate::status::{Report, Status};
@@ -26,6 +27,9 @@ pub struct Card {
     pub branch: Option<String>,
     /// The master agent that started this one. Empty for one that the owner started.
     pub spawned_by: Option<SessionId>,
+    /// The model and effort that the master picked for this agent.
+    #[serde(skip_serializing_if = "Choice::is_empty")]
+    pub asked: Choice,
 }
 
 /// The card of `show`: the short card and the rest.
@@ -82,6 +86,7 @@ impl Full {
             title: text(|c| &c.title).unwrap_or_default(),
             branch: details.and_then(|details| details.branch.clone()),
             spawned_by: info.spawned_by,
+            asked: info.choice.clone(),
         };
         Self {
             card,

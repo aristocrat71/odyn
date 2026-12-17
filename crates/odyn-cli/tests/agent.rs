@@ -111,6 +111,19 @@ fn each_command_sends_its_options_and_a_bad_id_or_option_sends_nothing() {
     let new = json!({ "kind": "new", "project": "tablo", "task": "-v it's \"done\"" });
     let args = ["new", "--task", "-v it's \"done\"", "--project", "tablo"];
     assert_eq!(sent(&args)["data"], new);
+    let args = [
+        "new",
+        "--project",
+        "tablo",
+        "--task",
+        "look",
+        "--model",
+        "haiku",
+        "--effort",
+        "low",
+    ];
+    let new = json!({ "kind": "new", "project": "tablo", "task": "look", "model": "haiku", "effort": "low" });
+    assert_eq!(sent(&args)["data"], new);
     let search = json!({ "kind": "search", "text": "pty.rs", "project": "tablo" });
     assert_eq!(
         sent(&["search", "pty.rs", "--project", "tablo"])["data"],

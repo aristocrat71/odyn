@@ -72,8 +72,13 @@ async function start(command: string, args: object, onOutput: OnOutput, onExit: 
   return session;
 }
 
-/** A first prompt, and the master agent that asked for it. */
-export type Task = { task: string; spawnedBy: string | null };
+/** A first prompt, the master agent that asked for it, and the model and effort it picked. */
+export type Task = {
+  task: string;
+  spawnedBy: string | null;
+  model?: string | null;
+  effort?: string | null;
+};
 
 /** Starts Claude Code as a new session of a project. A rejection carries a sentence for the owner. */
 export function startClaude(
@@ -84,7 +89,8 @@ export function startClaude(
   conversation: string | null = null,
   task: Task | null = null,
 ) {
-  const args = { project, conversation, task: task?.task, spawnedBy: task?.spawnedBy, ...size };
+  const { task: prompt, spawnedBy, model, effort } = task ?? {};
+  const args = { project, conversation, task: prompt, spawnedBy, model, effort, ...size };
   return start("pty_start", args, onOutput, onExit);
 }
 
@@ -145,7 +151,14 @@ export function onResumable(on: (id: string) => void) {
 }
 
 /** A request of `odyn-cli agent new`: start an agent in `project` with `task`. */
-export type Birth = { request: number; project: string; task: string; spawned_by: string | null };
+export type Birth = {
+  request: number;
+  project: string;
+  task: string;
+  spawned_by: string | null;
+  model?: string | null;
+  effort?: string | null;
+};
 
 /** Calls `on` with each request to start an agent. Gives the unlisten. */
 export function onBirth(on: (birth: Birth) => void) {

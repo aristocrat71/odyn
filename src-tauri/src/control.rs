@@ -1,6 +1,7 @@
 //! Starts the control socket for `odyn-cli agent`. The requests and answers are in `odyn-core`.
 
 use odyn_core::card::{self, Full};
+use odyn_core::choice::Choice;
 use odyn_core::control::{self, Answer, Ask, Request};
 use odyn_core::conversations::Conversations;
 use odyn_core::socket::{self, Listener};
@@ -29,6 +30,8 @@ struct Birth {
     project: ProjectId,
     task: String,
     spawned_by: Option<SessionId>,
+    #[serde(flatten)]
+    choice: Choice,
 }
 
 type Born = Result<SessionId, String>;
@@ -100,7 +103,15 @@ fn respond(app: &AppHandle, request: Request) -> Answer {
             Answer::Data(json!(hits))
         }
         Ask::Read { id, last } => read(app, id, last.unwrap_or(READ).min(MOST_READ)),
-        Ask::New { project, task } => start(app, request.caller, &project, task),
+        Ask::New {
+            project,
+            task,
+            model,
+            effort,
+        } => match Choice::checked(model.as_deref(), effort.as_deref()) {
+            Ok(choice) => start(app, request.caller, &project, task, choice),
+            Err(sentence) => Answer::Error(sentence),
+        },
         Ask::Send { id, text } => {
             let registry = app.state::<Registry>();
             match steer::send(&registry, request.caller, registry.master(), id, &text) {
@@ -135,7 +146,13 @@ fn read(app: &AppHandle, id: SessionId, last: usize) -> Answer {
 }
 
 /// Asks the page to start the agent, and waits for its answer.
-fn start(app: &AppHandle, caller: Option<SessionId>, project: &str, task: String) -> Answer {
+fn start(
+    app: &AppHandle,
+    caller: Option<SessionId>,
+    project: &str,
+    task: String,
+    choice: Choice,
+) -> Answer {
     let registry = app.state::<Registry>();
     let project = match steer::may_start(&registry, caller, registry.master(), project) {
         Ok(project) => project,
@@ -156,6 +173,7 @@ fn start(app: &AppHandle, caller: Option<SessionId>, project: &str, task: String
             project,
             task,
             spawned_by,
+            choice,
         },
     );
     let result = asked.map_err(|error| error.to_string()).and_then(|()| {

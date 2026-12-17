@@ -315,9 +315,14 @@
   }
 
   /** Starts the agent that `odyn-cli agent new` asked for, with no change on screen. */
-  async function born({ request, project, task, spawned_by }: pty.Birth) {
+  async function born({ request, project, task, spawned_by, model, effort }: pty.Birth) {
     try {
-      const id = await startAgent(project, false, null, { task, spawnedBy: spawned_by });
+      const id = await startAgent(project, false, null, {
+        task,
+        spawnedBy: spawned_by,
+        model,
+        effort,
+      });
       pty.answerBirth(request, id, null);
     } catch (error) {
       pty.answerBirth(request, null, String(error));
