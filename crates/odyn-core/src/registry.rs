@@ -194,13 +194,13 @@ impl Registry {
         Ok(renamed)
     }
 
-    /// Removes a project. A project with sessions is refused, unless `close_sessions`
-    /// is set: then its sessions are closed first. The folder on disk is not touched.
+    /// Removes a project. A project with agents is refused, unless `close_sessions` is
+    /// set. Its sessions are closed first, shells too. The folder on disk is not touched.
     pub fn remove_project(&self, id: ProjectId, close_sessions: bool) -> Result<Project, Refused> {
         let (project, closed) = {
             let mut inner = lock(&self.inner);
-            let mine = |entry: &&Entry| entry.info.project == id;
-            let count = inner.entries.iter().filter(mine).count();
+            let agent = |entry: &&Entry| entry.info.project == id && entry.is_agent();
+            let count = inner.entries.iter().filter(agent).count();
             if count > 0 && !close_sessions && inner.projects.get(id).is_some() {
                 return Err(Refused::HasSessions(count));
             }
@@ -440,15 +440,20 @@ impl Registry {
         removed.map(Entry::stop).is_some()
     }
 
-    /// Stops every program and waits for it. The sessions stay listed, as stopped.
+    /// Stops every program and waits for it. The agents stay listed, as stopped, and
+    /// the shells are removed.
     pub fn stop_all(&self) {
         let mut stopped = Vec::new();
-        for entry in &mut lock(&self.inner).entries {
+        let mut inner = lock(&self.inner);
+        let shells = inner.entries.extract_if(.., |entry| !entry.is_agent());
+        stopped.extend(shells.filter_map(|entry| entry.session));
+        for entry in &mut inner.entries {
             entry.run += 1;
             entry.info.state = RunState::Stopped;
             entry.reported.status = None;
             stopped.extend(entry.session.take());
         }
+        drop(inner);
         // Stopping waits for each program, so the lock is free by now.
         for session in stopped {
             let _ = session.stop();
@@ -508,6 +513,10 @@ impl Entry {
             created_at: self.info.created_at,
             claude_session_id: self.reported.agent_session_id.clone(),
         }
+    }
+
+    fn is_agent(&self) -> bool {
+        self.info.kind == SessionKind::Agent
     }
 
     fn stop(self) {
@@ -628,10 +637,11 @@ impl Inner {
         let Some(store) = self.store.as_ref().filter(|_| !unreadable) else {
             return;
         };
+        let agents = self.entries.iter().filter(|entry| entry.is_agent());
         let saved = Saved {
             version: store::VERSION,
             projects: self.projects.list().to_vec(),
-            sessions: self.entries.iter().map(Entry::saved).collect(),
+            sessions: agents.map(Entry::saved).collect(),
         };
         let failed = store.save(&saved).err().map(|error| StoreProblem {
             sentence: format!(

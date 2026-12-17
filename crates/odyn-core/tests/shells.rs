@@ -1,14 +1,34 @@
 #![cfg(unix)]
 
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
-use odyn_core::{CommandBuilder, ProjectId, Registry, SessionInfo, SessionKind, Size};
+use odyn_core::{CommandBuilder, ProjectId, Registry, SessionId, SessionInfo};
+use odyn_core::{SessionKind, Size, Store};
 
 const SIZE: Size = Size { rows: 24, cols: 80 };
 const TIMEOUT: Duration = Duration::from_secs(10);
 const SAYS_ID: &str = "echo id=${ODYN_SESSION_ID:-none}; sleep 300";
+
+/// A folder of its own, removed at the end of the test.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new() -> Self {
+        let name = format!("odyn-shells-{}", SessionId::generate());
+        let folder = std::env::temp_dir().join(name);
+        fs::create_dir_all(&folder).unwrap();
+        Self(folder)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
 
 fn script(text: &str) -> CommandBuilder {
     let mut command = CommandBuilder::new("/bin/sh");
@@ -83,4 +103,46 @@ fn shells_are_named_terminals_apart_from_the_agents() {
             .restart(two.id, script("sleep 300"), SIZE, |_| {}, |_| {})
             .is_err()
     );
+}
+
+#[test]
+fn shells_are_never_saved_and_stopping_all_removes_them() {
+    let folder = Folder::new();
+    let store = folder.0.join("store.json");
+    let registry = Registry::open(Store::new(&store));
+    let project = registry.add_project(Path::new("/tmp")).id;
+    let kept = agent(&registry, project, script("sleep 300"));
+    let gone = shell(&registry, project, script("sleep 300"));
+    let saved = fs::read_to_string(&store).unwrap();
+    assert!(saved.contains(&kept.id.to_string()) && !saved.contains(&gone.id.to_string()));
+
+    registry.stop_all();
+    let ids: Vec<SessionId> = registry.list().iter().map(|info| info.id).collect();
+    assert_eq!(ids, [kept.id]);
+    drop(registry);
+    let again = Registry::open(Store::new(&store));
+    assert_eq!(again.list().len(), 1);
+}
+
+#[test]
+fn a_project_with_only_shells_is_removed_and_its_shells_stop() {
+    let registry = Registry::default();
+    let project = registry.add_project(Path::new("/tmp")).id;
+    let info = shell(&registry, project, script("sleep 300"));
+    let pid = registry.get(info.id).unwrap().pid().unwrap();
+
+    assert!(registry.remove_project(project, false).is_ok());
+    assert!(registry.list().is_empty());
+    let alive = || {
+        let mut probe = std::process::Command::new("kill");
+        probe
+            .args(["-0", &pid.to_string()])
+            .stderr(std::process::Stdio::null());
+        probe.status().unwrap().success()
+    };
+    let deadline = Instant::now() + TIMEOUT;
+    while alive() {
+        assert!(Instant::now() < deadline, "process {pid} is still running");
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
