@@ -5,6 +5,7 @@ use std::path::Path;
 use odyn_core::card::{self, Full};
 use odyn_core::conversations::{Conversation, Conversations};
 use odyn_core::status::{Report, Status};
+use odyn_core::transcript::Transcripts;
 use odyn_core::{AttentionReason, CommandBuilder, Details, Project, Registry, Reported};
 use odyn_core::{RunState, SessionInfo, SessionKind, Size};
 use serde_json::json;
@@ -81,7 +82,7 @@ fn a_running_agent_has_its_report_and_its_conversation_on_the_card() {
         "title": "Resize bug", "branch": "main", "spawned_by": null,
         "project_id": PROJECT, "folder": "/work/tablo", "created_at": AT,
         "model": "Opus 5.5", "context": 42, "first_prompt": "fix the resize",
-        "last_prompt": "and the tests", "conversation": "5f1c2e0a",
+        "last_prompt": "and the tests", "conversation": "5f1c2e0a", "files": [],
     });
     assert_eq!(serde_json::to_value(&full).unwrap(), expected);
     assert_eq!(
@@ -146,7 +147,12 @@ fn all_gives_a_card_per_agent_with_its_project_and_no_shell() {
     let shell = registry.create_shell(project.id, sleep(), size, |_| {}, |_| {});
     let (agent, _shell) = (agent.unwrap(), shell.unwrap());
 
-    let cards = card::all(&registry, &Conversations::default(), None);
+    let cards = card::all(
+        &registry,
+        &Conversations::default(),
+        &Transcripts::default(),
+        None,
+    );
     let found: Vec<_> = cards
         .iter()
         .map(|full| (full.card.id, &full.card.status))
@@ -154,4 +160,36 @@ fn all_gives_a_card_per_agent_with_its_project_and_no_shell() {
     assert_eq!(found, [(agent.id, &"running".to_owned())]);
     assert_eq!(cards[0].card.project, project.name);
     registry.stop_all();
+}
+
+#[test]
+fn a_search_finds_an_agent_by_its_card_its_edited_files_and_its_messages() {
+    let config =
+        std::env::temp_dir().join(format!("odyn-card-{}", odyn_core::SessionId::generate()));
+    let path =
+        odyn_core::transcript::path_of(&config, Path::new("/work/tablo"), "5f1c2e0a").unwrap();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let lines = [
+        r#"{"type":"user","message":{"content":"make the pane faster"}}"#,
+        r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Edit","input":{"file_path":"/work/tablo/src/pty.rs"}}]}}"#,
+    ];
+    std::fs::write(&path, lines.join("\n") + "\n").unwrap();
+    let transcripts = Transcripts::default();
+    let mut full = Full::new(
+        &info(RunState::Running),
+        &project(),
+        &reported(),
+        Some(&conversation()),
+    );
+    full.files = transcripts.files(&path);
+    let search = |text| card::search(vec![full.clone()], text, &transcripts, Some(&config));
+
+    let by_file = search("PTY.rs");
+    assert_eq!(by_file[0].files, ["/work/tablo/src/pty.rs"]);
+    assert!(by_file[0].said.is_empty());
+    assert_eq!(search("faster")[0].said[0].text, "make the pane faster");
+    let by_title = search("resize bug");
+    assert!(by_title[0].files.is_empty() && by_title[0].said.is_empty());
+    assert!(search("nowhere").is_empty());
+    std::fs::remove_dir_all(&config).unwrap();
 }

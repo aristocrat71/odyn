@@ -8,6 +8,7 @@ use serde::Serialize;
 use crate::conversations::{Conversation, Conversations};
 use crate::registry::{Reported, RunState, SessionInfo, SessionKind};
 use crate::status::{Report, Status};
+use crate::transcript::{self, Said, Transcripts};
 use crate::{AttentionReason, Project, ProjectId, Registry, SessionId, Timestamp};
 
 /// The short card of `list`.
@@ -41,7 +42,21 @@ pub struct Full {
     pub last_prompt: String,
     /// Claude Code's id of the conversation.
     pub conversation: Option<String>,
+    /// The files that the agent edited, the last edited first.
+    pub files: Vec<String>,
 }
+
+/// An agent that `search` found: on its card, in its edited files, or in what was said.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Hit {
+    #[serde(flatten)]
+    pub card: Card,
+    pub files: Vec<String>,
+    pub said: Vec<Said>,
+}
+
+/// The messages that `search` gives of each agent, the newest.
+const SAID: usize = 3;
 
 impl Full {
     pub fn new(
@@ -78,6 +93,7 @@ impl Full {
             first_prompt: text(|c| &c.prompt).unwrap_or_default(),
             last_prompt: text(|c| &c.last_prompt).unwrap_or_default(),
             conversation: reported.agent_session_id.clone(),
+            files: Vec::new(),
         }
     }
 }
@@ -97,7 +113,12 @@ fn status(state: RunState, report: Option<&Report>) -> String {
 }
 
 /// Every agent, oldest first. `config` is Claude Code's folder, for titles and prompts.
-pub fn all(registry: &Registry, conversations: &Conversations, config: Option<&Path>) -> Vec<Full> {
+pub fn all(
+    registry: &Registry,
+    conversations: &Conversations,
+    transcripts: &Transcripts,
+    config: Option<&Path>,
+) -> Vec<Full> {
     let projects = registry.projects();
     let agents = registry.list().into_iter();
     let agents = agents.filter(|info| info.kind == SessionKind::Agent);
@@ -109,7 +130,54 @@ pub fn all(registry: &Registry, conversations: &Conversations, config: Option<&P
             let conversation = config
                 .zip(id)
                 .and_then(|(config, id)| conversations.one(config, &project.folder, id));
-            Some(Full::new(&info, project, &reported, conversation.as_ref()))
+            let mut full = Full::new(&info, project, &reported, conversation.as_ref());
+            full.files =
+                transcript(&full, config).map_or_else(Vec::new, |path| transcripts.files(&path));
+            Some(full)
+        })
+        .collect()
+}
+
+fn transcript(full: &Full, config: Option<&Path>) -> Option<PathBuf> {
+    let conversation = full.conversation.as_deref()?;
+    transcript::path_of(config?, &full.folder, conversation)
+}
+
+/// The agents that hold `text`, in any case: on the card, in a file, or in a message.
+pub fn search(
+    cards: Vec<Full>,
+    text: &str,
+    transcripts: &Transcripts,
+    config: Option<&Path>,
+) -> Vec<Hit> {
+    let lower = text.to_lowercase();
+    let holds = |field: &str| field.to_lowercase().contains(&lower);
+    cards
+        .into_iter()
+        .filter_map(|full| {
+            let card = &full.card;
+            let fields = [
+                &card.name,
+                &card.project,
+                &card.title,
+                &full.first_prompt,
+                &full.last_prompt,
+            ];
+            let on_card = fields
+                .into_iter()
+                .chain(&card.branch)
+                .any(|field| holds(field));
+            let files: Vec<String> = full
+                .files
+                .iter()
+                .filter(|file| holds(file))
+                .cloned()
+                .collect();
+            let said = transcript(&full, config)
+                .map_or_else(Vec::new, |path| transcripts.search(&path, text, SAID));
+            let found = on_card || !files.is_empty() || !said.is_empty();
+            let card = full.card;
+            found.then_some(Hit { card, files, said })
         })
         .collect()
 }
