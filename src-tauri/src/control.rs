@@ -4,7 +4,8 @@ use odyn_core::card::{self, Full};
 use odyn_core::control::{self, Answer, Ask, Request};
 use odyn_core::conversations::Conversations;
 use odyn_core::socket::{self, Listener};
-use odyn_core::{ProjectId, Registry, SessionId, statusline, steer};
+use odyn_core::transcript::{self, Transcripts};
+use odyn_core::{ProjectId, Registry, SessionId, SessionKind, statusline, steer};
 use serde::Serialize;
 use serde_json::json;
 use std::collections::HashMap;
@@ -15,6 +16,10 @@ use tauri::{App, AppHandle, Emitter, Manager};
 
 /// The event that asks the page to start an agent: the page owns each terminal.
 const BIRTH: &str = "agent-new";
+/// The messages that `read` gives when it is not told, and the most it gives.
+const READ: usize = 10;
+const MOST_READ: usize = 50;
+
 /// How long a request waits for the page. `odyn-cli` waits a little longer.
 const PAGE_PATIENCE: Duration = Duration::from_secs(8);
 
@@ -55,6 +60,7 @@ pub fn listen(app: &App) {
         return;
     };
     app.manage(Births::default());
+    app.manage(Transcripts::default());
     let handle = app.handle().clone();
     let listener = Listener::bind_control(&address, move |line| {
         control::serve(line, |request| respond(&handle, request))
@@ -87,6 +93,7 @@ fn respond(app: &AppHandle, request: Request) -> Answer {
             Some(full) => Answer::Data(json!(full)),
             None => Answer::error(format!("There is no agent {id}.")),
         },
+        Ask::Read { id, last } => read(app, id, last.unwrap_or(READ).min(MOST_READ)),
         Ask::New { project, task } => start(app, request.caller, &project, task),
         Ask::Send { id, text } => {
             let registry = app.state::<Registry>();
@@ -96,6 +103,29 @@ fn respond(app: &AppHandle, request: Request) -> Answer {
             }
         }
     }
+}
+
+fn read(app: &AppHandle, id: SessionId, last: usize) -> Answer {
+    let registry = app.state::<Registry>();
+    let info = registry
+        .info(id)
+        .filter(|info| info.kind == SessionKind::Agent);
+    let Some(info) = info else {
+        return Answer::error(format!("There is no agent {id}."));
+    };
+    let conversation = registry
+        .reported(id)
+        .and_then(|known| known.agent_session_id);
+    let path = statusline::config_dir()
+        .zip(conversation)
+        .and_then(|(config, conversation)| {
+            transcript::path_of(&config, &info.folder, &conversation)
+        });
+    let Some(path) = path else {
+        return Answer::error(format!("\"{}\" has no conversation yet.", info.name));
+    };
+    let messages = app.state::<Transcripts>().last(&path, last);
+    Answer::Data(json!({ "id": id, "name": info.name, "messages": messages }))
 }
 
 /// Asks the page to start the agent, and waits for its answer.

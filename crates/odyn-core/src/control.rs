@@ -27,6 +27,11 @@ pub enum Ask {
     Show {
         id: SessionId,
     },
+    /// The last `last` messages of the agent `id`.
+    Read {
+        id: SessionId,
+        last: Option<usize>,
+    },
     /// Starts an agent in `project`, named or by id, with `task` as its first prompt.
     New {
         project: String,
