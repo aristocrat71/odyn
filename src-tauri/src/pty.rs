@@ -97,6 +97,36 @@ pub fn pty_start(
         .map_err(shell_error)
 }
 
+/// Starts the login shell as a new terminal of `project`, in the project's folder.
+#[tauri::command]
+pub fn shell_start(
+    registry: State<Registry>,
+    project: ProjectId,
+    cols: u16,
+    rows: u16,
+    on_output: Channel<InvokeResponseBody>,
+    on_exit: Channel<Ended>,
+) -> Result<SessionInfo, String> {
+    let project = registry
+        .project(project)
+        .ok_or(Refused::NoSuchProject.to_string())?;
+    let command = launch::shell(&project.folder).map_err(|error| error.to_string())?;
+    // A shell's own exit code says nothing about a program that could not start.
+    let exit = move |exit: Exit| {
+        let (code, failure) = (exit.code, None);
+        let resume_failed = false;
+        let _ = on_exit.send(Ended {
+            code,
+            failure,
+            resume_failed,
+        });
+    };
+    let output = send_output(on_output);
+    registry
+        .create_shell(project.id, command, Size { rows, cols }, output, exit)
+        .map_err(shell_error)
+}
+
 /// Starts Claude Code in a session with no running program, in the same folder.
 #[tauri::command]
 pub fn pty_restart(
