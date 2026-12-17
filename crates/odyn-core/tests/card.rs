@@ -32,6 +32,7 @@ fn info(state: RunState) -> SessionInfo {
         created_at: AT.parse().unwrap(),
         state,
         resumable: true,
+        spawned_by: None,
     }
 }
 

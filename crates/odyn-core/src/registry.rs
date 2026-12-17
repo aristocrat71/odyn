@@ -55,6 +55,8 @@ pub struct SessionInfo {
     pub state: RunState,
     /// True when Odyn knows the conversation of the session, so a new program can continue it.
     pub resumable: bool,
+    /// The master agent that started this one. Empty for one that the owner started.
+    pub spawned_by: Option<SessionId>,
 }
 
 struct Entry {
@@ -228,7 +230,21 @@ impl Registry {
         on_exit: impl FnOnce(Exit) + Send + 'static,
     ) -> io::Result<SessionInfo> {
         let kind = SessionKind::Agent;
-        self.start(project, kind, command, size, on_output, on_exit)
+        self.start(project, kind, None, command, size, on_output, on_exit)
+    }
+
+    /// Starts `command` as a new agent of `project` that the master agent `master` asked for.
+    pub fn create_child(
+        &self,
+        project: ProjectId,
+        master: SessionId,
+        command: CommandBuilder,
+        size: Size,
+        on_output: impl FnMut(Vec<u8>) + Send + 'static,
+        on_exit: impl FnOnce(Exit) + Send + 'static,
+    ) -> io::Result<SessionInfo> {
+        let (kind, by) = (SessionKind::Agent, Some(master));
+        self.start(project, kind, by, command, size, on_output, on_exit)
     }
 
     /// Starts `command` as a new shell of `project`, named "tty1", "tty2".
@@ -241,13 +257,15 @@ impl Registry {
         on_exit: impl FnOnce(Exit) + Send + 'static,
     ) -> io::Result<SessionInfo> {
         let kind = SessionKind::Shell;
-        self.start(project, kind, command, size, on_output, on_exit)
+        self.start(project, kind, None, command, size, on_output, on_exit)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn start(
         &self,
         project: ProjectId,
         kind: SessionKind,
+        spawned_by: Option<SessionId>,
         mut command: CommandBuilder,
         size: Size,
         on_output: impl FnMut(Vec<u8>) + Send + 'static,
@@ -285,6 +303,7 @@ impl Registry {
             created_at: Timestamp::now(),
             state: RunState::Running,
             resumable: false,
+            spawned_by,
         };
         inner.entries.push(Entry {
             info: info.clone(),
@@ -490,6 +509,7 @@ impl Entry {
             created_at: session.created_at,
             state: RunState::Stopped,
             resumable: session.claude_session_id.is_some(),
+            spawned_by: session.spawned_by,
         };
         let reported = Reported {
             agent_session_id: session.claude_session_id,
@@ -512,6 +532,7 @@ impl Entry {
             folder: self.info.folder.clone(),
             created_at: self.info.created_at,
             claude_session_id: self.reported.agent_session_id.clone(),
+            spawned_by: self.info.spawned_by,
         }
     }
 
@@ -712,6 +733,7 @@ mod tests {
             created_at: "2026-12-04T10:15:00Z".parse().unwrap(),
             state: RunState::Exited { code: Some(3) },
             resumable: true,
+            spawned_by: None,
         };
         let json = serde_json::to_value(&info).unwrap();
         let want = serde_json::json!({
@@ -723,6 +745,7 @@ mod tests {
             "created_at": "2026-12-04T10:15:00Z",
             "state": { "type": "exited", "code": 3 },
             "resumable": true,
+            "spawned_by": null,
         });
         assert_eq!(json, want);
         let running = serde_json::to_value(RunState::Running).unwrap();
