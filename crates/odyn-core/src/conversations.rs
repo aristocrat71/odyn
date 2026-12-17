@@ -23,6 +23,7 @@ pub struct Conversation {
     pub title: String,
     /// The first prompt, then the last one when there is no first.
     pub prompt: String,
+    pub last_prompt: String,
     pub changed: Timestamp,
 }
 
@@ -62,17 +63,20 @@ pub fn read(lines: impl BufRead, id: &str, changed: Timestamp) -> Option<Convers
         }
     }
     let title = custom.or(own).unwrap_or_default();
-    let prompt: String = first
-        .or(last)
-        .unwrap_or_default()
-        .chars()
-        .take(PROMPT_CHARS)
-        .collect();
+    let cut = |text: Option<String>| {
+        text.unwrap_or_default()
+            .chars()
+            .take(PROMPT_CHARS)
+            .collect()
+    };
+    let prompt: String = cut(first.or(last.clone()));
+    let last_prompt = cut(last);
     let id = id.to_owned();
     (!title.is_empty() || !prompt.is_empty()).then_some(Conversation {
         id,
         title,
         prompt,
+        last_prompt,
         changed,
     })
 }
@@ -92,31 +96,39 @@ impl Conversations {
         let Ok(entries) = fs::read_dir(folder_of(config, folder)) else {
             return Vec::new();
         };
+        let mut found: Vec<Conversation> = entries
+            .flatten()
+            .filter_map(|entry| self.file(&entry.path()))
+            .collect();
+        found.sort_by_key(|a| std::cmp::Reverse(a.changed));
+        found
+    }
+
+    /// The conversation `id` that was started in `folder`.
+    pub fn one(&self, config: &Path, folder: &Path, id: &str) -> Option<Conversation> {
+        let plain = id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+        plain.then_some(())?;
+        self.file(&folder_of(config, folder).join(format!("{id}.jsonl")))
+    }
+
+    fn file(&self, path: &Path) -> Option<Conversation> {
+        let id = path.file_stem()?.to_str()?;
+        (path.extension()? == "jsonl").then_some(())?;
+        let meta = fs::metadata(path).ok()?;
+        let (changed, size) = (meta.modified().ok()?, meta.len());
         let mut known = self
             .known
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut found: Vec<Conversation> = entries
-            .flatten()
-            .filter_map(|entry| {
-                let path = entry.path();
-                let id = path.file_stem()?.to_str()?.to_owned();
-                (path.extension()? == "jsonl").then_some(())?;
-                let meta = entry.metadata().ok()?;
-                let (changed, size) = (meta.modified().ok()?, meta.len());
-                if let Some((at, was, seen)) = known.get(&path)
-                    && (*at, *was) == (changed, size)
-                {
-                    return seen.clone();
-                }
-                let lines = BufReader::new(File::open(&path).ok()?);
-                let seen = read(lines, &id, Timestamp::from(changed));
-                known.insert(path, (changed, size, seen.clone()));
-                seen
-            })
-            .collect();
-        found.sort_by_key(|a| std::cmp::Reverse(a.changed));
-        found
+        if let Some((at, was, seen)) = known.get(path)
+            && (*at, *was) == (changed, size)
+        {
+            return seen.clone();
+        }
+        let lines = BufReader::new(File::open(path).ok()?);
+        let seen = read(lines, id, Timestamp::from(changed));
+        known.insert(path.to_path_buf(), (changed, size, seen.clone()));
+        seen
     }
 }
 
@@ -147,6 +159,7 @@ mod tests {
         .unwrap();
         assert_eq!(found.title, "Login bug and tests");
         assert_eq!(found.prompt, "fix the login bug");
+        assert_eq!(found.last_prompt, "and the tests");
         let renamed = conversation(&[
             r#"{"type":"ai-title","aiTitle":"Login bug"}"#,
             r#"{"type":"custom-title","customTitle":"auth work"}"#,
@@ -187,6 +200,9 @@ mod tests {
         let conversations = Conversations::default();
         let ids = |list: Vec<Conversation>| list.into_iter().map(|c| c.id).collect::<Vec<_>>();
         assert_eq!(ids(conversations.list(&config, project)), ["new", "old"]);
+        let one = conversations.one(&config, project, "new").unwrap();
+        assert_eq!(one.title, "Second");
+        assert_eq!(conversations.one(&config, project, "../new"), None);
         write("old", "First, longer now");
         let titles: Vec<_> = conversations
             .list(&config, project)
