@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
-use odyn_core::steer::{may_act, send};
+use odyn_core::steer::{MAX_CHILDREN, may_act, may_start, send};
 use odyn_core::{AttentionReason, CommandBuilder, Event, EventId, EventKind, Notice};
 use odyn_core::{Registry, SessionId, Size, Timestamp};
 
@@ -105,4 +105,32 @@ fn a_permission_prompt_an_agent_caller_and_a_stopped_agent_are_refused() {
     registry.stop_all();
     let refused = send(&registry, None, None, master, "hi").unwrap_err();
     assert!(refused.contains("not running"), "{refused}");
+}
+
+#[test]
+fn a_start_finds_its_project_and_the_master_runs_at_most_four_children() {
+    let registry = Registry::default();
+    let tablo = registry.add_project(Path::new("/tmp"));
+    let (master, _) = agent(&registry, tablo.id);
+    let (child, _) = agent(&registry, tablo.id);
+
+    let name = tablo.name.to_uppercase();
+    assert_eq!(may_start(&registry, None, None, &name), Ok(tablo.id));
+    let id = tablo.id.to_string();
+    assert_eq!(
+        may_start(&registry, Some(master), Some(master), &id),
+        Ok(tablo.id)
+    );
+    let refused = may_start(&registry, None, None, "nowhere").unwrap_err();
+    assert!(refused.contains(&tablo.name), "{refused}");
+    assert!(may_start(&registry, Some(child), Some(master), &name).is_err());
+
+    for _ in 0..MAX_CHILDREN {
+        let started = registry.create_child(tablo.id, master, cat(), SIZE, |_| {}, |_| {});
+        started.unwrap();
+    }
+    let refused = may_start(&registry, Some(master), Some(master), &name).unwrap_err();
+    assert!(refused.contains("already run"), "{refused}");
+    assert!(may_start(&registry, None, Some(master), &name).is_ok());
+    registry.stop_all();
 }

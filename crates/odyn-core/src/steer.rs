@@ -2,7 +2,7 @@
 //! the owner, in a terminal or a script. Of the agents, only the master may act.
 
 use crate::registry::{RunState, SessionKind};
-use crate::{AttentionReason, Registry, SessionId};
+use crate::{AttentionReason, ProjectId, Registry, SessionId};
 
 /// Refuses an agent that is not the master. This stops accidents, not a determined program.
 pub fn may_act(caller: Option<SessionId>, master: Option<SessionId>) -> Result<(), String> {
@@ -52,4 +52,41 @@ pub fn send(
     session
         .send_command(text)
         .map_err(|error| error.to_string())
+}
+
+/// The most children of the master that may run at once.
+pub const MAX_CHILDREN: usize = 4;
+
+/// The project in which `caller` may start an agent: `project` is its name or its id.
+pub fn may_start(
+    registry: &Registry,
+    caller: Option<SessionId>,
+    master: Option<SessionId>,
+    project: &str,
+) -> Result<ProjectId, String> {
+    may_act(caller, master)?;
+    if let Some(master) = caller {
+        let running = registry
+            .list()
+            .into_iter()
+            .filter(|info| info.spawned_by == Some(master) && info.state == RunState::Running);
+        if running.count() >= MAX_CHILDREN {
+            let cap = format!("{MAX_CHILDREN} agents that the master started already run");
+            return Err(format!("{cap}. Wait until one ends, or ask the owner."));
+        }
+    }
+    let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
+    let projects = registry.projects();
+    let found = projects.iter().find(|p| same(&p.id.to_string(), project));
+    let found = found.or_else(|| projects.iter().find(|p| same(&p.name, project)));
+    found.map(|project| project.id).ok_or_else(|| {
+        let names: Vec<_> = projects
+            .iter()
+            .map(|project| project.name.as_str())
+            .collect();
+        format!(
+            "There is no project {project}. The projects are: {}.",
+            names.join(", ")
+        )
+    })
 }
