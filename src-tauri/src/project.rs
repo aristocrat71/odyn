@@ -21,6 +21,12 @@ pub fn project_list(registry: State<Registry>) -> Vec<Project> {
     registry.projects()
 }
 
+/// The Master project, the first tab. Null when Odyn has no master agent.
+#[tauri::command]
+pub fn project_master(registry: State<Registry>) -> Option<ProjectId> {
+    registry.master_project()
+}
+
 /// Renames a project. An error is a sentence for the owner.
 #[tauri::command]
 pub fn project_rename(

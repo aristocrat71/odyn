@@ -48,6 +48,12 @@ export function suggestionOf(rows: { char: string; dim: boolean }[][]): string {
   return /^Try ".*"$/.test(text) ? "" : text;
 }
 
+/** True when the box holds text that is not Claude Code's own: its suggestions and its
+ * placeholder are dim. */
+export function holdsText(rows: { char: string; dim: boolean }[][]): boolean {
+  return rows.some((row) => row.some(({ char, dim }) => !dim && char.trim() && char !== "❯"));
+}
+
 /** Claude Code's hint for its queued messages names its key: Ctrl+X, then Ctrl+S. */
 const QUEUE_KEY = /ctrl\s*\+\s*x\s+ctrl\s*\+\s*s/i;
 /** How many rows above the box the queued messages and their hint can take. */

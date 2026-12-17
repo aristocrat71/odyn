@@ -16,6 +16,11 @@ export function listProjects(): Promise<Project[]> {
   return invoke<Project[]>("project_list");
 }
 
+/** The Master project, the first tab. Null when Odyn has no master agent. */
+export function masterProject(): Promise<string | null> {
+  return invoke<string | null>("project_master");
+}
+
 /** A rejection carries a sentence for the owner, for example that the name is in use. */
 export function renameProject(id: string, name: string): Promise<Project> {
   return invoke<Project>("project_rename", { id, name });
@@ -47,6 +52,11 @@ export function setStoreAside(): Promise<string> {
 export function shortcut(index: number, platform: Platform): string | null {
   if (index >= 9) return null;
   return platform === "mac" ? `⌘${index + 1}` : `Ctrl+${index + 1}`;
+}
+
+/** The shortcut of the Master tab. */
+export function masterShortcut(platform: Platform): string {
+  return platform === "mac" ? "⌘0" : "Ctrl+0";
 }
 
 /** The project that opens when the project `id` is removed: the next tab, else the one before. */

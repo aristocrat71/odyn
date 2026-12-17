@@ -10,7 +10,7 @@ use std::time::Duration;
 use interprocess::local_socket::traits::{Listener as _, Stream as _};
 use interprocess::local_socket::{self as pipe, GenericFilePath, ListenerOptions, ToFsName};
 
-use super::{Handler, answer, exchange};
+use super::{Service, answer, exchange};
 
 /// Listens until it is dropped.
 pub struct Listener {
@@ -26,6 +26,18 @@ impl Listener {
         path: &Path,
         handler: impl Fn(&[u8]) -> Result<(), String> + Send + Sync + 'static,
     ) -> io::Result<Self> {
+        Self::serve(path, Service::status(handler))
+    }
+
+    /// Listens at the pipe `path` and answers each message with the line that `handler` gives.
+    pub fn bind_control(
+        path: &Path,
+        handler: impl Fn(&[u8]) -> Vec<u8> + Send + Sync + 'static,
+    ) -> io::Result<Self> {
+        Self::serve(path, Service::control(handler))
+    }
+
+    fn serve(path: &Path, service: Service) -> io::Result<Self> {
         let name = path.to_fs_name::<GenericFilePath>()?;
         let listener = ListenerOptions::new().name(name).create_sync();
         // Windows refuses a second first instance of a pipe with "access denied".
@@ -34,8 +46,8 @@ impl Listener {
             _ => error,
         })?;
         let stop = Arc::new(AtomicBool::new(false));
-        let (stopped, handler): (_, Arc<Handler>) = (stop.clone(), Arc::new(Box::new(handler)));
-        let thread = thread::spawn(move || serve(&listener, &stopped, &handler));
+        let (stopped, service) = (stop.clone(), Arc::new(service));
+        let thread = thread::spawn(move || serve(&listener, &stopped, &service));
         Ok(Self {
             path: path.to_path_buf(),
             stop,
@@ -56,7 +68,7 @@ impl Drop for Listener {
 }
 
 /// A pipe has no read timeout, so each connection has a thread: a silent one blocks no other.
-fn serve(listener: &pipe::Listener, stop: &AtomicBool, handler: &Arc<Handler>) {
+fn serve(listener: &pipe::Listener, stop: &AtomicBool, service: &Arc<Service>) {
     loop {
         let stream = listener.accept();
         if stop.load(Ordering::SeqCst) {
@@ -66,8 +78,8 @@ fn serve(listener: &pipe::Listener, stop: &AtomicBool, handler: &Arc<Handler>) {
             thread::sleep(Duration::from_millis(50));
             continue;
         };
-        let handler = handler.clone();
-        thread::spawn(move || answer(stream, &handler));
+        let service = service.clone();
+        thread::spawn(move || answer(stream, &service));
     }
 }
 
@@ -75,8 +87,8 @@ fn connect(path: &Path) -> io::Result<pipe::Stream> {
     pipe::Stream::connect(path.to_fs_name::<GenericFilePath>()?)
 }
 
-/// Sends one message to the listener at `path` and waits for its answer. A pipe has
+/// Sends one message to the listener at `path` and gives its answer line. A pipe has
 /// no timeout, so the caller must stop waiting by itself.
-pub fn send(path: &Path, message: &[u8], _timeout: Duration) -> io::Result<()> {
+pub fn ask(path: &Path, message: &[u8], _timeout: Duration) -> io::Result<Vec<u8>> {
     exchange(connect(path)?, message)
 }

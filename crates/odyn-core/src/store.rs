@@ -2,6 +2,8 @@
 //! whole on every change. A file that cannot be read is never written over.
 
 use std::fmt;
+
+use crate::choice::Choice;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -11,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::{Project, ProjectId, SessionId, Timestamp};
 
 /// The format this code reads and writes. A change that old code cannot read gets a new number.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 /// The oldest format this code still reads. It is saved again as `VERSION`.
 const OLDEST: u32 = 1;
 
@@ -59,6 +61,12 @@ pub struct SavedSession {
     pub created_at: Timestamp,
     /// The id of the Claude Code conversation, for Resume. The hooks of the agent report it.
     pub claude_session_id: Option<String>,
+    /// The master agent that started this one. Empty for one that the owner started.
+    /// Version 3 has no such field.
+    #[serde(default)]
+    pub spawned_by: Option<SessionId>,
+    #[serde(default, skip_serializing_if = "Choice::is_empty")]
+    pub choice: Choice,
 }
 
 /// Why a store file cannot be used. Each text is a sentence for the owner.
@@ -106,7 +114,10 @@ fn parse(text: &str) -> Result<Saved, StoreError> {
         1 | 2 => serde_json::from_str::<SavedOld>(text)
             .map_err(format)?
             .into(),
-        3 => serde_json::from_str(text).map_err(format)?,
+        3 | 4 => Saved {
+            version: VERSION,
+            ..serde_json::from_str(text).map_err(format)?
+        },
         other => return Err(StoreError::Version(other)),
     };
     let known = |id| saved.projects.iter().any(|project| project.id == id);

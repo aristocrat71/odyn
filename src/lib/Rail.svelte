@@ -160,7 +160,10 @@
     oncontextmenu={(event) => edit(event, agent.id)}
   >
     <span class="st {glyph(agent)}" aria-hidden="true"></span>
-    <b title={fullName(agent)}>{name}</b>
+    <b title={fullName(agent)}>
+      <span class="nm">{name}</span>
+      {#if agent.spawnedBy}<span class="by">by master</span>{/if}
+    </b>
     {#if line}<small title={line}>{line}</small>{/if}
     <AgentMeta {agent} />
   </button>
@@ -240,9 +243,21 @@
     color: var(--dim);
   }
   .rs b {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+  }
+  .rs .nm {
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
+  }
+  .by {
+    flex: none;
+    color: var(--dim);
+    font-size: 11px;
+    font-weight: 500;
   }
   .rlist {
     display: grid;

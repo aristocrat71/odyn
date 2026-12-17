@@ -1,6 +1,7 @@
 //! Tauri commands for the sessions. The sessions and their logic are in `odyn-core`.
 
 use crate::hooks::Launcher;
+use odyn_core::choice::Choice;
 use odyn_core::launch::{self, StartFailure};
 use odyn_core::{Exit, ProjectId, Refused, Registry, Session, SessionId};
 use odyn_core::{SessionInfo, Size};
@@ -69,7 +70,9 @@ fn with<T>(
 }
 
 /// Starts Claude Code as a new session of `project`, in the project's folder. Output
-/// arrives on `on_output` as raw bytes. With `conversation`, that saved one goes on.
+/// arrives on `on_output` as raw bytes. With `conversation`, that saved one goes on;
+/// with `task`, that is the first prompt. `spawned_by` is the master agent that asked,
+/// and `model` and `effort` are what it picked.
 /// An error is a sentence for the owner.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
@@ -78,6 +81,10 @@ pub fn pty_start(
     launcher: State<Launcher>,
     project: ProjectId,
     conversation: Option<String>,
+    task: Option<String>,
+    spawned_by: Option<SessionId>,
+    model: Option<String>,
+    effort: Option<String>,
     cols: u16,
     rows: u16,
     on_output: Channel<InvokeResponseBody>,
@@ -86,15 +93,25 @@ pub fn pty_start(
     let project = registry
         .project(project)
         .ok_or(Refused::NoSuchProject.to_string())?;
-    let command = match &conversation {
-        Some(id) => launcher.resume(&project.folder, id),
-        None => launcher.claude(&project.folder),
+    registry
+        .may_add_agent(project.id)
+        .map_err(|refused| refused.to_string())?;
+    let choice = Choice::checked(model.as_deref(), effort.as_deref())?;
+    let command = match (&conversation, &task) {
+        (Some(id), _) => launcher.resume(&project.folder, id, &choice),
+        (None, Some(task)) => launcher.with_task(&project.folder, task, &choice),
+        (None, None) => launcher.claude(&project.folder, &choice),
     };
     let command = command.map_err(|error| error.to_string())?;
     let (output, exit) = (send_output(on_output), send_exit(on_exit));
-    registry
-        .create(project.id, command, Size { rows, cols }, output, exit)
-        .map_err(shell_error)
+    let size = Size { rows, cols };
+    let created = match spawned_by {
+        Some(master) => {
+            registry.create_child(project.id, master, choice, command, size, output, exit)
+        }
+        None => registry.create(project.id, command, size, output, exit),
+    };
+    created.map_err(shell_error)
 }
 
 /// Starts the login shell as a new terminal of `project`, in the project's folder.
@@ -140,7 +157,7 @@ pub fn pty_restart(
 ) -> Result<SessionInfo, String> {
     let info = registry.info(id).ok_or("no such session")?;
     let command = launcher
-        .claude(&info.folder)
+        .claude(&info.folder, &info.choice)
         .map_err(|error| error.to_string())?;
     let (output, exit) = (send_output(on_output), send_exit(on_exit));
     registry
@@ -167,7 +184,7 @@ pub fn pty_resume(
         .and_then(|known| known.agent_session_id);
     let conversation = conversation.ok_or("Odyn has no saved conversation for this agent.")?;
     let command = launcher
-        .resume(&info.folder, &conversation)
+        .resume(&info.folder, &conversation, &info.choice)
         .map_err(|error| error.to_string())?;
     let exit = send_resume_exit(on_exit, app.clone(), id);
     let output = send_output(on_output);

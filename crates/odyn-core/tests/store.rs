@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
 
 use odyn_core::StoreError;
+use odyn_core::choice::Choice;
 use odyn_core::{Project, Registry, Saved, SavedSession, SessionId, Store};
 use odyn_core::{StoreProblem, store};
 
@@ -49,6 +50,8 @@ fn sample() -> Saved {
         folder: project.folder.clone(),
         created_at: "2026-12-04T10:15:00Z".parse().unwrap(),
         claude_session_id: claude.map(String::from),
+        spawned_by: None,
+        choice: Choice::default(),
     };
     let sessions = vec![
         session("019ae8a4-3c00-7000-8000-000000000002", "ash", None),
@@ -83,7 +86,7 @@ fn the_file_is_readable_text_with_a_version_and_utc_times() {
     let folder = Folder::new();
     folder.store().save(&sample()).unwrap();
     let text = fs::read_to_string(folder.store().path()).unwrap();
-    assert!(text.starts_with("{\n  \"version\": 3,\n  \"projects\": [\n"));
+    assert!(text.starts_with("{\n  \"version\": 4,\n  \"projects\": [\n"));
     assert!(text.contains("\"created_at\": \"2026-12-04T10:15:00Z\""));
     assert!(text.contains("\"claude_session_id\": null"));
     assert!(text.ends_with("}\n"));
@@ -140,10 +143,10 @@ fn a_broken_file_gives_an_error_and_keeps_its_bytes() {
     assert!(matches!(broken(&folder, cut), StoreError::Format(_)));
     assert!(matches!(broken(&folder, ""), StoreError::Format(_)));
 
-    let newer = text_of(|json| json["version"] = 4.into());
+    let newer = text_of(|json| json["version"] = 5.into());
     let error = broken(&folder, &newer);
-    assert!(matches!(error, StoreError::Version(4)));
-    assert!(error.to_string().contains("format version 4"));
+    assert!(matches!(error, StoreError::Version(5)));
+    assert!(error.to_string().contains("format version 5"));
 
     let no_name = text_of(|json| drop(json["projects"][0].as_object_mut().unwrap().remove("name")));
     let error = broken(&folder, &no_name);
@@ -164,7 +167,7 @@ fn a_broken_file_gives_an_error_and_keeps_its_bytes() {
     let lost = text_of(|json| json["projects"] = serde_json::json!([]));
     assert!(matches!(broken(&folder, &lost), StoreError::NoProject(name) if name == "ash"));
 
-    // Version 3 has no closed sessions.
+    // Version 3 and later have no closed sessions.
     let closed = text_of(|json| json["closed"] = serde_json::json!([]));
     assert!(matches!(broken(&folder, &closed), StoreError::Format(_)));
 }
@@ -202,7 +205,7 @@ const VERSION_1: &str = r#"{
 "#;
 
 #[test]
-fn a_file_of_version_1_or_2_loads_and_is_saved_as_version_3() {
+fn a_file_of_version_1_or_2_loads_and_is_saved_as_version_4() {
     let folder = Folder::new();
     let store = folder.store();
     fs::write(store.path(), VERSION_1).unwrap();
@@ -220,7 +223,7 @@ fn a_file_of_version_1_or_2_loads_and_is_saved_as_version_3() {
     assert!(
         fs::read_to_string(store.path())
             .unwrap()
-            .starts_with("{\n  \"version\": 3,")
+            .starts_with("{\n  \"version\": 4,")
     );
 
     // Version 2 also kept closed sessions. They are dropped.
@@ -323,4 +326,48 @@ fn a_save_that_fails_is_reported_and_the_next_one_is_tried_again() {
         registry.projects()
     );
     assert_ne!(fs::read(folder.store().path()).unwrap(), saved);
+}
+
+#[test]
+fn a_file_of_version_3_loads_and_is_saved_as_version_4() {
+    let folder = Folder::new();
+    let store = folder.store();
+    let version_3 = VERSION_1.replace("\"version\": 1", "\"version\": 3");
+    fs::write(store.path(), &version_3).unwrap();
+    assert_eq!(store.load().unwrap(), Some(sample()));
+
+    let registry = Registry::open(folder.store());
+    registry
+        .rename_session(sample().sessions[0].id, "reviewer")
+        .unwrap();
+    let text = fs::read_to_string(store.path()).unwrap();
+    assert!(text.starts_with("{\n  \"version\": 4,"));
+    assert_eq!(text.matches("\"spawned_by\": null").count(), 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_child_keeps_its_master_its_model_and_its_effort_after_a_restart() {
+    let folder = Folder::new();
+    let registry = Registry::open(folder.store());
+    let project = registry.add_project(Path::new("/tmp")).id;
+    let master = SessionId::generate();
+    let command = odyn_core::CommandBuilder::new("/usr/bin/true");
+    let size = odyn_core::Size { rows: 24, cols: 80 };
+    let choice = Choice::checked(Some("sonnet"), Some("high")).unwrap();
+    let child = registry.create_child(
+        project,
+        master,
+        choice.clone(),
+        command,
+        size,
+        |_| {},
+        |_| {},
+    );
+    let child = child.unwrap();
+    assert_eq!((child.spawned_by, &child.choice), (Some(master), &choice));
+    registry.stop_all();
+
+    let again = Registry::open(folder.store()).info(child.id).unwrap();
+    assert_eq!((again.spawned_by, again.choice), (Some(master), choice));
 }

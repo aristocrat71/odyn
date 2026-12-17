@@ -12,6 +12,7 @@ const info = {
   folder: "/Users/owner/code/odyn",
   created_at: "2026-12-04T10:15:00Z",
   resumable: false,
+  spawned_by: null,
 };
 
 test("a running session becomes a running agent", () => {
@@ -29,6 +30,7 @@ test("a running session becomes a running agent", () => {
     resumable: false,
     report: null,
     details: null,
+    spawnedBy: null,
   });
   expect(statusLabel(agent)).toBe("running");
   expect(oneLine(agent)).toBe("");

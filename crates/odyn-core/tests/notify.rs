@@ -26,6 +26,8 @@ fn fixture() -> Fixture {
         folder: project.folder.clone(),
         created_at: "2026-12-04T10:15:00Z".parse().unwrap(),
         claude_session_id: None,
+        spawned_by: None,
+        choice: Default::default(),
     };
     let saved = Saved {
         version: store::VERSION,

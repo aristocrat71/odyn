@@ -6,7 +6,8 @@
   import { WebLinksAddon } from "@xterm/addon-web-links";
   import { WebglAddon } from "@xterm/addon-webgl";
   import "@xterm/xterm/css/xterm.css";
-  import { backgroundTasks, coverEnd, inputBox, queueHint, suggestionOf } from "./inputbox";
+  import { backgroundTasks, coverEnd, holdsText, inputBox, queueHint } from "./inputbox";
+  import { suggestionOf } from "./inputbox";
   import { webUrl } from "./links";
   import { fontFamily, readTheme } from "./theme";
 
@@ -115,15 +116,28 @@
     return box ? lines.slice(box.from + 1, box.to).join("") : "";
   }
 
+  /** True when Claude Code's box holds text of its own: typed or pasted, not suggested. */
+  export function typed() {
+    return holdsText(boxCells());
+  }
+
   /** The prompt Claude Code suggests: dim text in its box, other than its "Try …" placeholder.
    * "" when there is none, or when the box holds text of its own. */
   export function suggestion() {
     if (!term) return "";
     const buffer = term.buffer.active;
+    const cells = boxCells();
+    return cells.length ? suggestionOf(cells) : "";
+  }
+
+  /** The cells inside Claude Code's box, row by row. None when the screen shows no box. */
+  function boxCells() {
+    if (!term) return [];
+    const buffer = term.buffer.active;
     const rows = Array.from({ length: term.rows }, (_, row) => buffer.getLine(buffer.baseY + row));
     const box = inputBox(rows.map((row) => row?.translateToString(true) ?? ""), term.cols);
-    if (!box) return "";
-    const cells = rows.slice(box.from + 1, box.to).map((row) =>
+    if (!box) return [];
+    return rows.slice(box.from + 1, box.to).map((row) =>
       Array.from({ length: row?.length ?? 0 }, (_, x) => {
         const cell = row?.getCell(x);
         // The second cell of a wide sign is no space.
@@ -131,7 +145,6 @@
         return { char, dim: Boolean(cell?.isDim()) };
       }),
     );
-    return suggestionOf(cells);
   }
 
   // The pane never has keyboard focus, so it reports focus itself: the open agent has it while

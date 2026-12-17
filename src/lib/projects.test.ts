@@ -1,6 +1,6 @@
 // @ts-expect-error bun has the test runner built in, and its types are not installed
 import { expect, test } from "bun:test";
-import { neighbour, removeWarning, shortcut, type Project } from "./projects";
+import { masterShortcut, neighbour, removeWarning, shortcut, type Project } from "./projects";
 
 const project = (id: string): Project => ({
   id,
@@ -16,6 +16,8 @@ test("the first nine tabs show a shortcut", () => {
   expect(shortcut(0, "windows")).toBe("Ctrl+1");
   expect(shortcut(8, "linux")).toBe("Ctrl+9");
   expect(shortcut(9, "linux")).toBeNull();
+  expect(masterShortcut("mac")).toBe("⌘0");
+  expect(masterShortcut("windows")).toBe("Ctrl+0");
 });
 
 test("removing a project opens the next tab, else the one before", () => {

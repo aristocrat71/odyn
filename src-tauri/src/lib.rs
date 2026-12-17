@@ -1,4 +1,5 @@
 mod attention;
+mod control;
 mod conversations;
 mod folder;
 mod hooks;
@@ -43,17 +44,20 @@ pub fn run() {
             app.manage(hooks::install(app));
             app.manage(odyn_core::conversations::Conversations::default());
             notify::listen(app);
+            control::listen(app);
             if let Some(window) = app.get_webview_window("main") {
                 fit_to_screen(&window)?;
             }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            control::agent_born,
             conversations::conversations_list,
             folder::pick_folder,
             image::image_save,
             project::project_add,
             project::project_list,
+            project::project_master,
             project::project_rename,
             project::project_remove,
             pty::pty_start,

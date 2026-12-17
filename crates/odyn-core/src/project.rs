@@ -27,6 +27,12 @@ pub enum Refused {
     Name(NameError),
     /// The project still has this many sessions.
     HasSessions(usize),
+    /// The Master project keeps its name and its place.
+    Pinned,
+    /// The Master project already has its agent.
+    OneMaster,
+    /// The master agent keeps its name, and cannot be closed.
+    Orchestrator,
 }
 
 impl fmt::Display for Refused {
@@ -37,6 +43,9 @@ impl fmt::Display for Refused {
             Self::Name(error) => error.fmt(f),
             Self::HasSessions(1) => write!(f, "The project still has 1 agent."),
             Self::HasSessions(count) => write!(f, "The project still has {count} agents."),
+            Self::Pinned => write!(f, "The Master tab cannot be renamed or removed."),
+            Self::OneMaster => write!(f, "The Master tab holds one agent, and it has one."),
+            Self::Orchestrator => write!(f, "The orchestrator keeps its name and its tab."),
         }
     }
 }
@@ -92,6 +101,14 @@ impl Projects {
         let project = project.ok_or(Refused::NoSuchProject)?;
         project.name = name;
         Ok(project.clone())
+    }
+
+    /// Moves the project to the first tab.
+    pub fn pin(&mut self, id: ProjectId) {
+        if let Some(at) = self.0.iter().position(|project| project.id == id) {
+            let project = self.0.remove(at);
+            self.0.insert(0, project);
+        }
     }
 
     /// Takes the project out of the list. The folder on disk is not touched.

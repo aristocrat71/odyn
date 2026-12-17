@@ -38,7 +38,7 @@ pub const EVENTS: [&str; 11] = [
 const TIMEOUT_SECONDS: u32 = 5;
 
 /// The program at `cli` with one word after it, as a shell command.
-fn run(cli: &Path, word: &str) -> String {
+pub(crate) fn run(cli: &Path, word: &str) -> String {
     let path = cli.to_string_lossy();
     if cfg!(windows) {
         return format!("\"{path}\" {word}");

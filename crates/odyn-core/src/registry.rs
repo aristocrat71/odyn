@@ -7,8 +7,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use serde::Serialize;
 
+use crate::choice::Choice;
 use crate::details::{Details, Update};
 use crate::launch;
+use crate::master;
 use crate::name;
 use crate::notice::{Message, PROJECT_ENV, SESSION_ENV};
 use crate::pty::{CommandBuilder, Exit, Size};
@@ -55,6 +57,11 @@ pub struct SessionInfo {
     pub state: RunState,
     /// True when Odyn knows the conversation of the session, so a new program can continue it.
     pub resumable: bool,
+    /// The master agent that started this one. Empty for one that the owner started.
+    pub spawned_by: Option<SessionId>,
+    /// The model and thinking level that the master picked. Each start uses them again.
+    #[serde(default, skip_serializing_if = "Choice::is_empty")]
+    pub choice: Choice,
 }
 
 struct Entry {
@@ -105,6 +112,8 @@ struct Inner {
     status_watcher: Option<StatusWatcher>,
     details_watcher: Option<DetailsWatcher>,
     resume_watcher: Option<ResumeWatcher>,
+    /// The built-in project of the master agent.
+    master: Option<ProjectId>,
 }
 
 /// One lock for projects and sessions, so a rule about both sees one state.
@@ -187,8 +196,45 @@ impl Registry {
         lock(&self.inner).projects.get(id).cloned()
     }
 
+    /// Makes `folder` the Master project, in the first tab, named "Master" if that is free.
+    pub fn pin_master(&self, folder: &Path) -> Project {
+        let mut inner = lock(&self.inner);
+        let added = inner.projects.add(folder);
+        let project = inner
+            .projects
+            .rename(added.id, master::NAME)
+            .unwrap_or(added);
+        inner.projects.pin(project.id);
+        inner.master = Some(project.id);
+        inner.orchestrator(&project);
+        inner.save();
+        project
+    }
+
+    pub fn master_project(&self) -> Option<ProjectId> {
+        lock(&self.inner).master
+    }
+
+    /// The master agent: the agent of the Master project.
+    pub fn master(&self) -> Option<SessionId> {
+        let inner = lock(&self.inner);
+        let project = inner.master?;
+        let mut agents = inner.entries.iter().filter(|e| e.is_agent());
+        agents
+            .find(|entry| entry.info.project == project)
+            .map(|entry| entry.info.id)
+    }
+
+    /// Refuses a second agent in the Master project.
+    pub fn may_add_agent(&self, project: ProjectId) -> Result<(), Refused> {
+        lock(&self.inner).may_add_agent(project)
+    }
+
     pub fn rename_project(&self, id: ProjectId, name: &str) -> Result<Project, Refused> {
         let mut inner = lock(&self.inner);
+        if inner.master == Some(id) {
+            return Err(Refused::Pinned);
+        }
         let renamed = inner.projects.rename(id, name)?;
         inner.save();
         Ok(renamed)
@@ -199,6 +245,9 @@ impl Registry {
     pub fn remove_project(&self, id: ProjectId, close_sessions: bool) -> Result<Project, Refused> {
         let (project, closed) = {
             let mut inner = lock(&self.inner);
+            if inner.master == Some(id) {
+                return Err(Refused::Pinned);
+            }
             let agent = |entry: &&Entry| entry.info.project == id && entry.is_agent();
             let count = inner.entries.iter().filter(agent).count();
             if count > 0 && !close_sessions && inner.projects.get(id).is_some() {
@@ -228,7 +277,35 @@ impl Registry {
         on_exit: impl FnOnce(Exit) + Send + 'static,
     ) -> io::Result<SessionInfo> {
         let kind = SessionKind::Agent;
-        self.start(project, kind, command, size, on_output, on_exit)
+        self.start(project, kind, None, command, size, on_output, on_exit)
+    }
+
+    /// Starts `command` as a new agent of `project` that the master agent `master` asked for.
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_child(
+        &self,
+        project: ProjectId,
+        master: SessionId,
+        choice: Choice,
+        command: CommandBuilder,
+        size: Size,
+        on_output: impl FnMut(Vec<u8>) + Send + 'static,
+        on_exit: impl FnOnce(Exit) + Send + 'static,
+    ) -> io::Result<SessionInfo> {
+        let (kind, by) = (SessionKind::Agent, Some(master));
+        let info = self.start(project, kind, by, command, size, on_output, on_exit)?;
+        let mut inner = lock(&self.inner);
+        let Some(entry) = inner
+            .entries
+            .iter_mut()
+            .find(|entry| entry.info.id == info.id)
+        else {
+            return Ok(info);
+        };
+        entry.info.choice = choice;
+        let info = entry.info.clone();
+        inner.save();
+        Ok(info)
     }
 
     /// Starts `command` as a new shell of `project`, named "tty1", "tty2".
@@ -241,13 +318,15 @@ impl Registry {
         on_exit: impl FnOnce(Exit) + Send + 'static,
     ) -> io::Result<SessionInfo> {
         let kind = SessionKind::Shell;
-        self.start(project, kind, command, size, on_output, on_exit)
+        self.start(project, kind, None, command, size, on_output, on_exit)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn start(
         &self,
         project: ProjectId,
         kind: SessionKind,
+        spawned_by: Option<SessionId>,
         mut command: CommandBuilder,
         size: Size,
         on_output: impl FnMut(Vec<u8>) + Send + 'static,
@@ -265,6 +344,11 @@ impl Registry {
                 ));
             }
         };
+        if kind == SessionKind::Agent
+            && let Err(refused) = inner.may_add_agent(project)
+        {
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, refused));
+        }
         let taken = inner.names_in(project, kind, None);
         let name = match kind {
             SessionKind::Agent => name::for_session(&taken),
@@ -285,6 +369,8 @@ impl Registry {
             created_at: Timestamp::now(),
             state: RunState::Running,
             resumable: false,
+            spawned_by,
+            choice: Choice::default(),
         };
         inner.entries.push(Entry {
             info: info.clone(),
@@ -334,6 +420,9 @@ impl Registry {
         let found = inner.entries.iter().position(|entry| entry.info.id == id);
         let at = found.ok_or(Refused::NoSuchSession)?;
         let info = &inner.entries[at].info;
+        if inner.is_orchestrator(info) {
+            return Err(Refused::Orchestrator);
+        }
         let taken = inner.names_in(info.project, info.kind, Some(id));
         let name = name::checked(name, &taken)?;
         inner.entries[at].info.name = name;
@@ -431,6 +520,7 @@ impl Registry {
         let removed = {
             let mut inner = lock(&self.inner);
             let at = inner.entries.iter().position(|entry| entry.info.id == id);
+            let at = at.filter(|at| !inner.is_orchestrator(&inner.entries[*at].info));
             let removed = at.map(|at| inner.entries.remove(at));
             if removed.is_some() {
                 inner.save();
@@ -490,6 +580,8 @@ impl Entry {
             created_at: session.created_at,
             state: RunState::Stopped,
             resumable: session.claude_session_id.is_some(),
+            spawned_by: session.spawned_by,
+            choice: session.choice,
         };
         let reported = Reported {
             agent_session_id: session.claude_session_id,
@@ -512,6 +604,8 @@ impl Entry {
             folder: self.info.folder.clone(),
             created_at: self.info.created_at,
             claude_session_id: self.reported.agent_session_id.clone(),
+            spawned_by: self.info.spawned_by,
+            choice: self.info.choice.clone(),
         }
     }
 
@@ -554,6 +648,38 @@ fn unlink(command: &mut CommandBuilder) {
 }
 
 impl Inner {
+    fn is_orchestrator(&self, info: &SessionInfo) -> bool {
+        Some(info.project) == self.master && info.kind == SessionKind::Agent
+    }
+
+    /// Gives the Master project its one agent, stopped, named "Orchestrator".
+    fn orchestrator(&mut self, project: &Project) {
+        let here = |entry: &Entry| entry.info.project == project.id && entry.is_agent();
+        if let Some(entry) = self.entries.iter_mut().find(|entry| here(entry)) {
+            entry.info.name = master::ORCHESTRATOR.into();
+            return;
+        }
+        self.entries.push(Entry::stopped(SavedSession {
+            id: SessionId::generate(),
+            project: project.id,
+            name: master::ORCHESTRATOR.into(),
+            folder: project.folder.clone(),
+            created_at: Timestamp::now(),
+            claude_session_id: None,
+            spawned_by: None,
+            choice: Choice::default(),
+        }));
+    }
+
+    fn may_add_agent(&self, project: ProjectId) -> Result<(), Refused> {
+        let here = |entry: &Entry| entry.info.project == project && entry.is_agent();
+        if self.master == Some(project) && self.entries.iter().any(here) {
+            Err(Refused::OneMaster)
+        } else {
+            Ok(())
+        }
+    }
+
     /// Records the exit of run `run` of a session. An exit with no `SessionEnd` hook
     /// before it gives the status "ended" too.
     fn exited(&mut self, id: SessionId, run: u32, exit: Exit) {
@@ -712,6 +838,8 @@ mod tests {
             created_at: "2026-12-04T10:15:00Z".parse().unwrap(),
             state: RunState::Exited { code: Some(3) },
             resumable: true,
+            spawned_by: None,
+            choice: Choice::default(),
         };
         let json = serde_json::to_value(&info).unwrap();
         let want = serde_json::json!({
@@ -723,6 +851,7 @@ mod tests {
             "created_at": "2026-12-04T10:15:00Z",
             "state": { "type": "exited", "code": 3 },
             "resumable": true,
+            "spawned_by": null,
         });
         assert_eq!(json, want);
         let running = serde_json::to_value(RunState::Running).unwrap();

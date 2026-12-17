@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use super::{Handler, answer, exchange};
+use super::{Service, answer, exchange};
 
 /// How long the listener gives one connection for its line.
 const PATIENCE: Duration = Duration::from_millis(500);
@@ -31,14 +31,27 @@ impl Listener {
         path: &Path,
         handler: impl Fn(&[u8]) -> Result<(), String> + Send + Sync + 'static,
     ) -> io::Result<Self> {
+        Self::serve(path, Service::status(handler))
+    }
+
+    /// Listens at `path` and answers each message with the line that `handler` gives.
+    /// Each connection has its own thread, so a slow answer holds up no other.
+    pub fn bind_control(
+        path: &Path,
+        handler: impl Fn(&[u8]) -> Vec<u8> + Send + Sync + 'static,
+    ) -> io::Result<Self> {
+        Self::serve(path, Service::control(handler))
+    }
+
+    fn serve(path: &Path, service: Service) -> io::Result<Self> {
         private_folder(path)?;
         let lock = lock_beside(path)?;
         remove_stale(path)?;
         let listener = UnixListener::bind(path)?;
         fs::set_permissions(path, Permissions::from_mode(0o600))?;
         let stop = Arc::new(AtomicBool::new(false));
-        let (stopped, handler): (_, Handler) = (stop.clone(), Box::new(handler));
-        let thread = thread::spawn(move || serve(&listener, &stopped, &handler));
+        let (stopped, service) = (stop.clone(), Arc::new(service));
+        let thread = thread::spawn(move || serve(&listener, &stopped, &service));
         Ok(Self {
             path: path.to_path_buf(),
             stop,
@@ -60,8 +73,8 @@ impl Drop for Listener {
     }
 }
 
-/// One connection at a time, so the events arrive in the order of the hooks.
-fn serve(listener: &UnixListener, stop: &AtomicBool, handler: &Handler) {
+/// The status socket serves one connection at a time, so events arrive in the order of the hooks.
+fn serve(listener: &UnixListener, stop: &AtomicBool, service: &Arc<Service>) {
     for stream in listener.incoming() {
         if stop.load(Ordering::SeqCst) {
             return;
@@ -72,7 +85,13 @@ fn serve(listener: &UnixListener, stop: &AtomicBool, handler: &Handler) {
         };
         let deadline = Instant::now() + PATIENCE;
         let _ = stream.set_write_timeout(Some(PATIENCE));
-        answer(Patient { stream, deadline }, handler);
+        let patient = Patient { stream, deadline };
+        if service.parallel {
+            let service = service.clone();
+            thread::spawn(move || answer(patient, &service));
+        } else {
+            answer(patient, service);
+        }
     }
 }
 
@@ -146,9 +165,9 @@ fn remove_stale(path: &Path) -> io::Result<()> {
     fs::remove_file(path)
 }
 
-/// Sends one message to the listener at `path` and waits for its answer. Each of
+/// Sends one message to the listener at `path` and gives its answer line. Each of
 /// writing and reading gives up after `timeout`.
-pub fn send(path: &Path, message: &[u8], timeout: Duration) -> io::Result<()> {
+pub fn ask(path: &Path, message: &[u8], timeout: Duration) -> io::Result<Vec<u8>> {
     let stream = UnixStream::connect(path)?;
     stream.set_write_timeout(Some(timeout))?;
     stream.set_read_timeout(Some(timeout))?;

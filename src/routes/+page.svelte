@@ -13,6 +13,7 @@
   import { agentOf, fullName, glyph, startLabel, statusLabel, type Agent } from "$lib/agents";
   import { nextWaiting, waitingList } from "$lib/attention";
   import { listConversations, type Conversation } from "$lib/search";
+  import { Notes } from "$lib/notes";
   import { send as sendPieces, type Piece } from "$lib/pictures";
   import { isOwnerNamed, keepTopic, markOwnerNamed, nameChoices } from "$lib/title";
   import { titleName, titleTopic } from "$lib/title";
@@ -43,6 +44,8 @@
   let projects = $state<store.Project[]>([]);
   /** The project whose agents show in the left bar and on the wall. */
   let projectId = $state<string | null>(null);
+  /** The built-in project of the master agent, in the first tab. */
+  let masterId = $state<string | null>(null);
   /** Every agent of every project. */
   let agents = $state<Agent[]>([]);
   /** The agent that is open full screen. Null shows the wall. */
@@ -82,6 +85,12 @@
   const project = $derived(projects.find((project) => project.id === projectId));
   const here = $derived(agents.filter((agent) => agent.project === projectId));
   const open = $derived(agents.find((agent) => agent.id === openId));
+  /** The master agent. The Master tab shows it alone, always full screen. */
+  const orchestrator = $derived(agents.find((agent) => agent.project === masterId));
+  const onMaster = $derived(projectId !== null && projectId === masterId);
+  $effect(() => {
+    if (onMaster && orchestrator && openId !== orchestrator.id) openId = orchestrator.id;
+  });
   /** The prompt that the open agent's Claude Code suggests, shown in the talk bar. */
   let suggested = $state("");
   /** True while messages wait in the open agent's queue. */
@@ -163,8 +172,9 @@
     if (action === "add-project") return void addProject();
     if (action === "close-agent") return open && close(open.id);
     if (action === "next-waiting") return openNextWaiting();
+    if (action === "open-master") return masterId && show(masterId);
     if ("cycle" in action) return cycleAgents(action.cycle);
-    const wanted = projects[action.project];
+    const wanted = projects.filter((project) => project.id !== masterId)[action.project];
     if (wanted) show(wanted.id);
   }
 
@@ -184,6 +194,7 @@
   }
 
   function edit(kind: "project" | "agent", id: string, anchor: HTMLElement) {
+    if (id === orchestrator?.id) return;
     confirming = false;
     editing = { kind, id, anchor };
   }
@@ -207,7 +218,7 @@
   async function titled(id: string, title: string) {
     const name = titleName(title);
     const agent = agents.find((agent) => agent.id === id);
-    if (!name || !agent || isOwnerNamed(id)) return;
+    if (!name || !agent || agent.project === masterId || isOwnerNamed(id)) return;
     const topic = titleTopic(title);
     if (agent.topic !== topic) {
       agent.topic = topic;
@@ -262,6 +273,7 @@
 
   // With no project yet, "Start a new agent" asks for the project's folder first.
   async function newAgent() {
+    if (onMaster) return;
     if (projectId || (await addProject())) await create(projectId!);
   }
 
@@ -282,24 +294,62 @@
    * With `conversation`, the agent continues that saved conversation of Claude Code. */
   async function create(inProject: string, conversation: string | null = null) {
     problem = null;
+    try {
+      await startAgent(inProject, inProject === projectId, conversation);
+    } catch (error) {
+      fail(String(error), inProject);
+    }
+  }
+
+  const notes = new Notes();
+
+  /** Sends the master agent the news of its children, unless it cannot take it now. */
+  function sendNotes() {
+    const master = agents.find((agent) => agent.project === masterId);
+    const session = master && live.get(master.id)?.session;
+    const stopped = !session || master.status !== "running";
+    const asking = master?.report?.reason === "permission";
+    const typed = Boolean(master && panes[master.id]?.typed());
+    const note = notes.take(Date.now(), { stopped, asking, typed });
+    if (note) session?.send(note);
+  }
+
+  /** Starts the agent that `odyn-cli agent new` asked for, with no change on screen. */
+  async function born({ request, project, task, spawned_by, model, effort }: pty.Birth) {
+    try {
+      const id = await startAgent(project, false, null, {
+        task,
+        spawnedBy: spawned_by,
+        model,
+        effort,
+      });
+      pty.answerBirth(request, id, null);
+    } catch (error) {
+      pty.answerBirth(request, null, String(error));
+    }
+  }
+
+  /** Starts an agent, opened full screen when `large`. Gives its id. */
+  async function startAgent(
+    inProject: string,
+    large: boolean,
+    conversation: string | null,
+    task: pty.Task | null = null,
+  ) {
     const queue: Uint8Array[] = [];
     let id = "";
     let early: pty.Ended | undefined;
     const onOutput = (bytes: Uint8Array) => (id ? write(id, bytes) : queue.push(bytes));
     const onExit = (ended: pty.Ended) => (id ? exited(id, ended, true) : (early = ended));
-    try {
-      const large = inProject === projectId;
-      const size = startSize(large);
-      const session = await pty.startClaude(inProject, size, onOutput, onExit, conversation);
-      conversations = conversations.filter((one) => one.id !== conversation);
-      id = session.info.id;
-      live.set(id, { session, ready: false, queue });
-      agents.push(agentOf(session.info));
-      if (large) openAgent(id);
-      if (early) exited(id, early, true);
-    } catch (error) {
-      fail(String(error), inProject);
-    }
+    const size = startSize(large);
+    const session = await pty.startClaude(inProject, size, onOutput, onExit, conversation, task);
+    conversations = conversations.filter((one) => one.id !== conversation);
+    id = session.info.id;
+    live.set(id, { session, ready: false, queue });
+    agents.push(agentOf(session.info));
+    if (large) openAgent(id);
+    if (early) exited(id, early, true);
+    return id;
   }
 
   /** Shows why a start failed, on the wall of the agent's project. `again` offers a new agent. */
@@ -365,6 +415,7 @@
   /** Stops the agent's program and removes the agent. The others are not touched.
    * Its conversation stays in Claude Code, and the search of the left bar finds it. */
   function close(id: string) {
+    if (id === orchestrator?.id) return;
     pty.closeSession(id).catch((error) => console.warn("close agent", error));
     keepTopic(id, null);
     live.delete(id);
@@ -487,9 +538,11 @@
       for (const info of saved) live.set(info.id, { ready: false, queue: [] });
       agents = saved.map(agentOf);
     });
-    void store.listProjects().then((known) => {
+    void Promise.all([store.listProjects(), store.masterProject()]).then(([known, master]) => {
       projects = known;
-      projectId ??= known[0]?.id ?? null;
+      masterId = master;
+      // The master starts stopped, so Odyn opens on the first project of the owner.
+      projectId ??= (known.find((project) => project.id !== master) ?? known[0])?.id ?? null;
     });
     void store.storeProblem().then((known) => (unsaved = known));
     const watching = store.onStoreProblem((now) => (unsaved = now));
@@ -514,8 +567,14 @@
       const agent = agents.find((agent) => agent.id === id);
       if (agent) agent.resumable = true;
     });
-    const all = [listening, watching, reporting, detailing, resuming];
-    return () => all.forEach((on) => void on.then((unlisten) => unlisten()));
+    const births = pty.onBirth((birth) => void born(birth));
+    const noting = pty.onNote((line) => notes.add(line, Date.now()));
+    const sending = setInterval(sendNotes, 1000);
+    const all = [listening, watching, reporting, detailing, resuming, births, noting];
+    return () => {
+      clearInterval(sending);
+      all.forEach((on) => void on.then((unlisten) => unlisten()));
+    };
   });
 </script>
 
@@ -528,24 +587,27 @@
 />
 
 <!-- The layout of the mock. -->
-<div class="app">
-  <Rail
-    agents={here}
-    {openId}
-    onwall={() => (openId = null)}
-    oncreate={() => newAgent()}
-    onclose={close}
-    {conversations}
-    onsearch={loadConversations}
-    onresume={(conversation) => projectId && create(projectId, conversation)}
-    onopen={openAgent}
-    onedit={(id, entry) => edit("agent", id, entry)}
-  />
+<div class="app" class:bare={onMaster}>
+  {#if !onMaster}
+    <Rail
+      agents={here}
+      {openId}
+      onwall={() => (openId = null)}
+      oncreate={() => newAgent()}
+      onclose={close}
+      {conversations}
+      onsearch={loadConversations}
+      onresume={(conversation) => projectId && create(projectId, conversation)}
+      onopen={openAgent}
+      onedit={(id, entry) => edit("agent", id, entry)}
+    />
+  {/if}
   <Tabs
     {projects}
     {agents}
     {platform}
     openId={projectId}
+    {masterId}
     waiting={waiting.length}
     {listed}
     onlist={() => (panel = listed ? null : "waiting")}
@@ -565,18 +627,24 @@
     {#if open}
       {@const agent = open}
       <header class:waiting={glyph(agent) === "waiting"}>
-        <button
-          class="tnm"
-          title="{fullName(agent)}. Click to rename."
-          onclick={(event) => edit("agent", agent.id, event.currentTarget)}>{agent.name}</button
-        >
+        {#if agent.id === orchestrator?.id}
+          <span class="tnm">{agent.name}</span>
+        {:else}
+          <button
+            class="tnm"
+            title="{fullName(agent)}. Click to rename."
+            onclick={(event) => edit("agent", agent.id, event.currentTarget)}>{agent.name}</button
+          >
+        {/if}
         <span class="tst">
           <span class="st {glyph(agent)}" aria-hidden="true"></span>{statusLabel(agent)}
         </span>
         {#if !running}
           <button class="btn" onclick={() => restart(agent)}>{startLabel(agent)}</button>
         {/if}
-        <button class="btn" onclick={() => (openId = null)}>Back</button>
+        {#if !onMaster}
+          <button class="btn" onclick={() => (openId = null)}>Back</button>
+        {/if}
         <AgentMeta {agent} />
       </header>
     {:else if problem && (problem.project ?? projectId) === projectId}
@@ -713,6 +781,9 @@
     grid-template-rows: auto minmax(0, 1fr) auto auto;
     height: 100%;
   }
+  .app.bare {
+    grid-template-columns: 0 minmax(0, 1fr);
+  }
   #main {
     grid-column: 2;
     min-height: 0;
@@ -788,7 +859,8 @@
     display: none;
   }
   @media (max-width: 760px) {
-    .app {
+    .app,
+    .app.bare {
       grid-template-columns: minmax(0, 1fr);
       grid-template-rows: auto auto minmax(0, 1fr) auto auto;
     }

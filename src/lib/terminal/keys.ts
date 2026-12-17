@@ -13,6 +13,7 @@ export type TalkAction = { send: string } | "submit" | "submit-now" | "clear" | 
 /** What a shortcut of Odyn does. `project` counts the tabs from 0. */
 export type OdynAction =
   | { project: number }
+  | "open-master"
   | { cycle: 1 | -1 }
   | "new-agent"
   | "add-project"
@@ -140,11 +141,11 @@ export function odynKey(e: CodedKey, platform: Platform, at: Place["at"]): OdynA
   const tab = e.key === "Tab" || e.code === "Tab";
   if (tab && ctrl && !alt && !meta && !shell) return { cycle: shift ? -1 : 1 };
   // The code is the digit also where the digit row types other signs, as on AZERTY.
-  const digit = /^Digit([1-9])$/.exec(e.code);
+  const digit = /^Digit([0-9])$/.exec(e.code);
   const main = platform === "mac" ? meta && !ctrl : ctrl && !meta;
   // Outside macOS a shell uses Ctrl with a letter or a digit itself, so Odyn's take Shift too.
   const plain = main && !alt && shift === (shell && platform !== "mac");
-  if (digit && plain) return { project: Number(digit[1]) - 1 };
+  if (digit && plain) return digit[1] === "0" ? "open-master" : { project: Number(digit[1]) - 1 };
   if (plain && isLetter(e, "j")) return "next-waiting";
   if (plain && isLetter(e, "t")) return "new-agent";
   if (plain && isLetter(e, "o")) return "add-project";
