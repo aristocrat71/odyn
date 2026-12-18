@@ -52,6 +52,12 @@ pub enum Ask {
         id: SessionId,
         text: String,
     },
+    /// Closes the agent `id`. `force` also closes one that works or waits for a permission.
+    Close {
+        id: SessionId,
+        #[serde(default)]
+        force: bool,
+    },
 }
 
 /// In JSON, `{"data": ...}` or `{"error": "..."}`.

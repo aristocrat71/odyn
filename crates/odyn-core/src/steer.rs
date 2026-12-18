@@ -1,14 +1,15 @@
 //! Requests that act on agents, with their safety rules. A caller without a session is
 //! the owner, in a terminal or a script. Of the agents, only the master may act.
 
-use crate::registry::{RunState, SessionKind};
+use crate::registry::{RunState, SessionInfo, SessionKind};
+use crate::status::Status;
 use crate::{AttentionReason, ProjectId, Registry, SessionId};
 
 /// Refuses an agent that is not the master. This stops accidents, not a determined program.
 pub fn may_act(caller: Option<SessionId>, master: Option<SessionId>) -> Result<(), String> {
     match caller {
         Some(caller) if Some(caller) != master => {
-            Err("Only the master agent may start agents or send to them.".into())
+            Err("Only the master agent may start, send to or close agents.".into())
         }
         _ => Ok(()),
     }
@@ -26,10 +27,7 @@ pub fn send(
     if text.trim().is_empty() {
         return Err("The message is empty.".into());
     }
-    let info = registry
-        .info(target)
-        .filter(|info| info.kind == SessionKind::Agent);
-    let info = info.ok_or(format!("There is no agent {target}."))?;
+    let info = agent(registry, target)?;
     if Some(target) == caller {
         return Err("An agent cannot send to itself.".into());
     }
@@ -52,6 +50,57 @@ pub fn send(
     session
         .send_command(text)
         .map_err(|error| error.to_string())
+}
+
+/// Closes the agent `target` as the owner's close button does: its program stops, it
+/// leaves the list, and its conversation stays in Claude Code to be resumed.
+pub fn close(
+    registry: &Registry,
+    caller: Option<SessionId>,
+    master: Option<SessionId>,
+    target: SessionId,
+    force: bool,
+) -> Result<(), String> {
+    may_act(caller, master)?;
+    let info = agent(registry, target)?;
+    let name = &info.name;
+    if Some(target) == master {
+        return Err("The master agent cannot be closed.".into());
+    }
+    if info.state != RunState::Running {
+        return Err(format!(
+            "\"{name}\" already ended. Its conversation is kept."
+        ));
+    }
+    let report = registry.reported(target).and_then(|known| known.status);
+    let asks =
+        report.as_ref().and_then(|report| report.reason) == Some(AttentionReason::Permission);
+    // As with `send`, a permission prompt is the owner's: only the owner may force it.
+    if asks && !(force && caller.is_none()) {
+        let hint = if caller.is_none() {
+            " Add --force to close it anyway."
+        } else {
+            ""
+        };
+        let refusal = "waits for a permission, and only the owner answers that";
+        return Err(format!("\"{name}\" {refusal}.{hint}"));
+    }
+    if !force && report.is_some_and(|report| report.status == Status::Working) {
+        return Err(format!(
+            "\"{name}\" is working. Add --force to close it anyway."
+        ));
+    }
+    match registry.close(target) {
+        true => Ok(()),
+        false => Err(format!("There is no agent {target}.")),
+    }
+}
+
+fn agent(registry: &Registry, id: SessionId) -> Result<SessionInfo, String> {
+    let info = registry
+        .info(id)
+        .filter(|info| info.kind == SessionKind::Agent);
+    info.ok_or(format!("There is no agent {id}."))
 }
 
 /// The most children of the master that may run at once.

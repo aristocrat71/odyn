@@ -17,6 +17,8 @@ use tauri::{App, AppHandle, Emitter, Manager};
 
 /// The event that asks the page to start an agent: the page owns each terminal.
 const BIRTH: &str = "agent-new";
+/// The event that tells the page an agent was closed, so it drops the agent as its close does.
+const CLOSED: &str = "agent-closed";
 /// The messages that `read` gives when it is not told, and the most it gives.
 const READ: usize = 10;
 const MOST_READ: usize = 50;
@@ -116,6 +118,16 @@ fn respond(app: &AppHandle, request: Request) -> Answer {
             let registry = app.state::<Registry>();
             match steer::send(&registry, request.caller, registry.master(), id, &text) {
                 Ok(()) => Answer::Data(json!({ "sent": id })),
+                Err(refusal) => Answer::Error(refusal),
+            }
+        }
+        Ask::Close { id, force } => {
+            let registry = app.state::<Registry>();
+            match steer::close(&registry, request.caller, registry.master(), id, force) {
+                Ok(()) => {
+                    let _ = app.emit(CLOSED, json!({ "id": id }));
+                    Answer::Data(json!({ "closed": id }))
+                }
                 Err(refusal) => Answer::Error(refusal),
             }
         }

@@ -417,6 +417,11 @@
   function close(id: string) {
     if (id === orchestrator?.id) return;
     pty.closeSession(id).catch((error) => console.warn("close agent", error));
+    forget(id);
+  }
+
+  /** Drops a closed agent from the page. */
+  function forget(id: string) {
     keepTopic(id, null);
     live.delete(id);
     agents = agents.filter((agent) => agent.id !== id);
@@ -568,9 +573,10 @@
       if (agent) agent.resumable = true;
     });
     const births = pty.onBirth((birth) => void born(birth));
+    const closing = pty.onClosed(forget);
     const noting = pty.onNote((line) => notes.add(line, Date.now()));
     const sending = setInterval(sendNotes, 1000);
-    const all = [listening, watching, reporting, detailing, resuming, births, noting];
+    const all = [listening, watching, reporting, detailing, resuming, births, closing, noting];
     return () => {
       clearInterval(sending);
       all.forEach((on) => void on.then((unlisten) => unlisten()));

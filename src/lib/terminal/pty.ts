@@ -170,6 +170,11 @@ export function answerBirth(request: number, id: string | null, error: string | 
   call("agent_born", { request, id, error });
 }
 
+/** Calls `on` with each agent that `odyn-cli agent close` closed. Gives the unlisten. */
+export function onClosed(on: (id: string) => void) {
+  return listen<{ id: string }>("agent-closed", (event) => on(event.payload.id));
+}
+
 /** Calls `on` with each line for the master agent: news of one of its children. */
 export function onNote(on: (line: string) => void) {
   return listen<{ line: string }>("master-note", (event) => on(event.payload.line));
