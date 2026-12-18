@@ -43,8 +43,13 @@ export type ShellAction =
 export type Route = { odyn: OdynAction } | PaneAction | TalkAction;
 
 const ESC = "\x1b";
-/** Ctrl+U: the shell deletes from the cursor to the start of the line. */
-export const KILL_LINE = "\x15";
+/** The bytes of the ⌘ keys of a shell on macOS, as Terminal.app and iTerm2 send them:
+ * Ctrl+U deletes to the start of the line, Ctrl+A and Ctrl+E go to its start and end. */
+const MAC_LINE_KEYS = new Map([
+  ["Backspace", "\x15"],
+  ["ArrowLeft", "\x01"],
+  ["ArrowRight", "\x05"],
+]);
 /** Claude Code's key to send its queued messages now: Ctrl+X, then Ctrl+S. */
 export const SEND_QUEUED = "\x18\x13";
 
@@ -187,8 +192,8 @@ export function shellKey(e: CodedKey & { isComposing?: boolean }, platform: Plat
   const { ctrlKey: ctrl, altKey: alt, metaKey: meta, shiftKey: shift } = e;
   if (platform === "mac") {
     if (!meta) return null;
-    // ⌘⌫ deletes to the start of the line, as in Terminal.app and iTerm2.
-    if (e.key === "Backspace" && !ctrl && !alt && !shift) return { send: KILL_LINE };
+    const line = MAC_LINE_KEYS.get(e.key);
+    if (line && !ctrl && !alt && !shift) return { send: line };
     return isLetter(e, "k") && !ctrl && !alt && !shift ? "clear" : "skip";
   }
   if (!ctrl || !shift || alt || meta) return null;
