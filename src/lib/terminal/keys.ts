@@ -30,12 +30,21 @@ export type Place =
   | { at: "talk"; hasSelection: boolean; empty?: boolean; appCursor?: boolean }
   | { at: "wall" }
   | { at: "shell" };
-/** A key in a shell: Odyn's, one the terminal acts on, or null for the shell. "skip" leaves
- * it to the webview, such as ⌘V for the Edit menu. */
-export type ShellAction = { odyn: OdynAction } | "copy" | "paste" | "clear" | "skip" | null;
+/** A key in a shell: Odyn's, one the terminal acts on, bytes for the shell, or null for the
+ * shell to get through xterm. "skip" leaves it to the webview, such as ⌘V for the Edit menu. */
+export type ShellAction =
+  | { odyn: OdynAction }
+  | { send: string }
+  | "copy"
+  | "paste"
+  | "clear"
+  | "skip"
+  | null;
 export type Route = { odyn: OdynAction } | PaneAction | TalkAction;
 
 const ESC = "\x1b";
+/** Ctrl+U: the shell deletes from the cursor to the start of the line. */
+export const KILL_LINE = "\x15";
 /** Claude Code's key to send its queued messages now: Ctrl+X, then Ctrl+S. */
 export const SEND_QUEUED = "\x18\x13";
 
@@ -178,6 +187,8 @@ export function shellKey(e: CodedKey & { isComposing?: boolean }, platform: Plat
   const { ctrlKey: ctrl, altKey: alt, metaKey: meta, shiftKey: shift } = e;
   if (platform === "mac") {
     if (!meta) return null;
+    // ⌘⌫ deletes to the start of the line, as in Terminal.app and iTerm2.
+    if (e.key === "Backspace" && !ctrl && !alt && !shift) return { send: KILL_LINE };
     return isLetter(e, "k") && !ctrl && !alt && !shift ? "clear" : "skip";
   }
   if (!ctrl || !shift || alt || meta) return null;

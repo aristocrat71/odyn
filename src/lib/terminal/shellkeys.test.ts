@@ -79,3 +79,13 @@ test("an input method's composition is never a shortcut", () => {
   const composing = { ...key("`", "Backquote", ctrl), isComposing: true };
   expect(shellKey(composing, "mac")).toBeNull();
 });
+
+test("on macOS ⌘⌫ sends Ctrl+U, and Option+⌫ stays with xterm", () => {
+  const backspace = (mods: Mods) => key("Backspace", "Backspace", mods);
+  expect(shellKey(backspace({ metaKey: true }), "mac")).toEqual({ send: "\x15" });
+  expect(shellKey(backspace({ altKey: true }), "mac")).toBeNull();
+  expect(shellKey(backspace({ metaKey: true, shiftKey: true }), "mac")).toBe("skip");
+  for (const p of ["windows", "linux"] as Platform[]) {
+    expect(shellKey(backspace(ctrl), p)).toBeNull();
+  }
+});

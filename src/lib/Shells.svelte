@@ -180,7 +180,8 @@
     if (action === "skip") return false;
     event.preventDefault();
     const pane = panes[id];
-    if (typeof action === "object") onodyn(action.odyn);
+    if (typeof action === "object" && "send" in action) live.get(id)?.session?.write(action.send);
+    else if (typeof action === "object") onodyn(action.odyn);
     else if (action === "copy") pane?.copySelection();
     else if (action === "clear") pane?.clearScrollback();
     else void navigator.clipboard?.readText().then((text) => pane?.paste(text), console.warn);
