@@ -10,7 +10,7 @@ use odyn_core::notice::SESSION_ENV;
 use odyn_core::socket;
 
 const NEW: [&str; 4] = ["--project", "--task", "--model", "--effort"];
-const USAGE: &str = "usage: odyn-cli agent ping | list [--project P] [--status S] | show <id> | read <id> [--last N] | search <text> [--project P] | new --project P --task T [--model haiku|sonnet|opus|fable] [--effort low|medium|high|xhigh|max] | send <id> <text>";
+const USAGE: &str = "usage: odyn-cli agent ping | list [--project P] [--status S] | show <id> | read <id> [--last N] | search <text> [--project P] | new --project P --task T [--model haiku|sonnet|opus|fable] [--effort low|medium|high|xhigh|max] | send <id> <text> | close <id> [--force]";
 
 /// How long a request may take before the program stops waiting.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -59,8 +59,17 @@ fn parse(args: &[String]) -> Result<Ask, String> {
             id: agent_id(id)?,
             text: text.join(" "),
         }),
+        ["close", id] => close(id, false),
+        ["close", id, "--force"] | ["close", "--force", id] => close(id, true),
         _ => Err(USAGE.into()),
     }
+}
+
+fn close(id: &str, force: bool) -> Result<Ask, String> {
+    Ok(Ask::Close {
+        id: agent_id(id)?,
+        force,
+    })
 }
 
 fn agent_id(id: &str) -> Result<SessionId, String> {

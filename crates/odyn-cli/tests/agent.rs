@@ -131,6 +131,11 @@ fn each_command_sends_its_options_and_a_bad_id_or_option_sends_nothing() {
     );
     let read = json!({ "kind": "read", "id": id, "last": 3 });
     assert_eq!(sent(&["read", &id, "--last", "3"])["data"], read);
+    let close = json!({ "kind": "close", "id": id, "force": false });
+    assert_eq!(sent(&["close", &id])["data"], close);
+    let close = json!({ "kind": "close", "id": id, "force": true });
+    assert_eq!(sent(&["close", &id, "--force"])["data"], close);
+    assert_eq!(sent(&["close", "--force", &id])["data"], close);
     for wrong in [
         &["show", "nobody"][..],
         &["list", "--project"],
@@ -139,7 +144,37 @@ fn each_command_sends_its_options_and_a_bad_id_or_option_sends_nothing() {
         &["new", "--project", "tablo"],
         &["read", &id, "--last", "many"],
         &["search"],
+        &["close"],
+        &["close", "nobody"],
+        &["close", &id, "--now"],
     ] {
         assert!(sent(wrong)["error"].is_string(), "{wrong:?}");
     }
+}
+
+#[test]
+fn close_prints_the_closed_agent_or_the_refusal() {
+    let folder = Folder::new();
+    let _listener = Listener::bind_control(&control_address(&folder.status()), |line| {
+        control::serve(line, |request| match request.ask {
+            Ask::Close { id, force: true } => Answer::Data(json!({ "closed": id })),
+            _ => Answer::error("\"Ada\" is working. Add --force to close it anyway."),
+        })
+    })
+    .unwrap();
+    let id = SessionId::generate().to_string();
+
+    let (line, output) = agent(&folder, None, &["close", &id, "--force"]);
+    assert_eq!(line, json!({ "data": { "closed": id } }));
+    assert!(output.status.success());
+    let (line, output) = agent(&folder, None, &["close", &id]);
+    assert!(line["error"].as_str().unwrap().contains("--force"));
+    assert_eq!(output.status.code(), Some(1));
+    let (line, _) = agent(&folder, None, &["fly"]);
+    assert!(
+        line["error"]
+            .as_str()
+            .unwrap()
+            .contains("close <id> [--force]")
+    );
 }
