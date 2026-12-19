@@ -79,3 +79,17 @@ test("an input method's composition is never a shortcut", () => {
   const composing = { ...key("`", "Backquote", ctrl), isComposing: true };
   expect(shellKey(composing, "mac")).toBeNull();
 });
+
+test("on macOS ⌘⌫, ⌘← and ⌘→ send Ctrl+U, Ctrl+A and Ctrl+E, and Option stays with xterm", () => {
+  const sent = { Backspace: "\x15", ArrowLeft: "\x01", ArrowRight: "\x05" };
+  for (const [name, bytes] of Object.entries(sent)) {
+    const press = (mods: Mods) => key(name, name, mods);
+    expect(shellKey(press({ metaKey: true }), "mac")).toEqual({ send: bytes });
+    expect(shellKey(press({ altKey: true }), "mac")).toBeNull();
+    expect(shellKey(press({ metaKey: true, shiftKey: true }), "mac")).toBe("skip");
+    expect(shellKey(press({ metaKey: true, altKey: true }), "mac")).toBe("skip");
+    for (const p of ["windows", "linux"] as Platform[]) {
+      expect(shellKey(press(ctrl), p)).toBeNull();
+    }
+  }
+});
