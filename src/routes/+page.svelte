@@ -4,6 +4,7 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import AgentMeta from "$lib/AgentMeta.svelte";
   import NamePanel from "$lib/NamePanel.svelte";
+  import RelaunchPanel from "$lib/RelaunchPanel.svelte";
   import Rail from "$lib/Rail.svelte";
   import Tabs from "$lib/Tabs.svelte";
   import Shells from "$lib/Shells.svelte";
@@ -11,6 +12,7 @@
   import WaitingPanel from "$lib/WaitingPanel.svelte";
   import Wall from "$lib/Wall.svelte";
   import { agentOf, fullName, glyph, startLabel, statusLabel, type Agent } from "$lib/agents";
+  import { startsFresh } from "$lib/agents";
   import { nextWaiting, waitingList } from "$lib/attention";
   import { listConversations, type Conversation } from "$lib/search";
   import { Notes } from "$lib/notes";
@@ -35,8 +37,9 @@
   const RESUME_FAILED = (name: string) =>
     `Claude Code could not resume the conversation of ${name}. Its terminal shows the reason: the conversation may no longer exist. You can start a new conversation in ${name}.`;
 
-  /** The page's side of an agent. Output waits in `queue` until the pane can take it. */
-  type Live = { session?: pty.Session; ready: boolean; queue: Uint8Array[] };
+  /** The page's side of an agent. Output waits in `queue` until the pane can take it.
+   * `run` counts the starts, so the exit of a program that was replaced is not taken for the new one's. */
+  type Live = { session?: pty.Session; ready: boolean; queue: Uint8Array[]; run?: number };
 
   let talk: TalkBar | undefined;
   let shells: Shells | undefined;
@@ -91,6 +94,17 @@
   $effect(() => {
     if (onMaster && orchestrator && openId !== orchestrator.id) openId = orchestrator.id;
   });
+  /** The relaunch panel of the master, open under `anchor`, and what it waits for. */
+  let relaunching = $state<{ anchor: HTMLElement; status: string | null } | null>(null);
+  /** Why the last relaunch had no handoff. */
+  let masterNote = $state("");
+  $effect(() => {
+    if (!onMaster) relaunching = null;
+  });
+  /** The running agents that the master started. A new conversation keeps them. */
+  const children = $derived(
+    agents.filter((agent) => agent.spawnedBy === orchestrator?.id && agent.status === "running"),
+  );
   /** The prompt that the open agent's Claude Code suggests, shown in the talk bar. */
   let suggested = $state("");
   /** True while messages wait in the open agent's queue. */
@@ -385,8 +399,13 @@
     fail(FAILURES[ended.failure], agent.project, fresh);
   }
 
-  /** Starts Claude Code in a stopped agent where it shows: with its conversation, or a new one. */
-  async function restart(agent: Agent, resume = agent.resumable) {
+  /** Starts Claude Code in a stopped agent where it shows: with its conversation, or a new one.
+   * `relaunch` first stops the master, and starts it with a new conversation and the handoff. */
+  async function restart(
+    agent: Agent,
+    resume = agent.resumable,
+    relaunch: { handoff: string | null } | null = null,
+  ) {
     const { id } = agent;
     problem = null;
     agent.status = "running";
@@ -398,11 +417,15 @@
     const mine = live.get(id);
     if (!pane || !mine) return;
     pane.clear();
+    const run = (mine.run = (mine.run ?? 0) + 1);
     const onOutput = (bytes: Uint8Array) => write(id, bytes);
-    const onExit = (ended: pty.Ended) => exited(id, ended);
+    const onExit = (ended: pty.Ended) => live.get(id)?.run === run && exited(id, ended);
     try {
+      const size = pane.size();
       const begin = resume ? pty.resumeClaude : pty.restartClaude;
-      mine.session = await begin(id, pane.size(), onOutput, onExit);
+      mine.session = relaunch
+        ? await pty.relaunchMaster(id, size, onOutput, onExit, relaunch.handoff)
+        : await begin(id, size, onOutput, onExit);
       // The window can change size while Claude Code starts.
       resized(id, pane.size());
     } catch (error) {
@@ -410,6 +433,29 @@
       // A resume that could not even begin also offers a new conversation.
       fail(String(error), agent.project, false, resume ? id : undefined);
     }
+  }
+
+  /** Relaunches the master after the owner confirmed: with the old master's handoff when it
+   * can write one, else without, and the reason shows in the header. */
+  async function relaunchMaster(agent: Agent, prepare: boolean) {
+    const asked = relaunching;
+    if (!asked) return;
+    let handoff: string | null = null;
+    let note = "";
+    if (prepare && panes[agent.id]?.typed()) {
+      note = "You had typed text in the master, so it did not write a handoff.";
+    } else if (prepare) {
+      asked.status = "Waiting for the master's handoff. This takes up to 2 minutes.";
+      try {
+        handoff = await pty.askHandoff();
+      } catch (error) {
+        note = String(error);
+      }
+      if (relaunching !== asked) return;
+    }
+    relaunching = null;
+    masterNote = note && `${note} The new master started without a handoff.`;
+    await restart(agent, false, { handoff });
   }
 
   /** Stops the agent's program and removes the agent. The others are not touched.
@@ -648,6 +694,17 @@
         {#if !running}
           <button class="btn" onclick={() => restart(agent)}>{startLabel(agent)}</button>
         {/if}
+        {#if agent.id === orchestrator?.id && startsFresh(agent)}
+          <button
+            class="btn"
+            aria-haspopup="dialog"
+            onclick={(event) => {
+              masterNote = "";
+              relaunching = relaunching ? null : { anchor: event.currentTarget, status: null };
+            }}>Relaunch master</button
+          >
+          {#if masterNote}<span class="ask" role="status">{masterNote}</span>{/if}
+        {/if}
         {#if !onMaster}
           <button class="btn" onclick={() => (openId = null)}>Back</button>
         {/if}
@@ -750,6 +807,17 @@
       onclose={() => (panel = null)}
     />
   {/if}
+  {#if relaunching && orchestrator}
+    {@const master = orchestrator}
+    <RelaunchPanel
+      anchor={relaunching.anchor}
+      children={children.length}
+      canAsk={master.status === "running"}
+      status={relaunching.status}
+      onconfirm={(handoff) => void relaunchMaster(master, handoff)}
+      onclose={() => (relaunching = null)}
+    />
+  {/if}
   {#if editing && editedProject}
     {@const edited = editedProject}
     {@const count = agents.filter((agent) => agent.project === edited.id).length}
@@ -813,6 +881,9 @@
   }
   .waiting .tst {
     color: var(--wait);
+  }
+  .ask {
+    color: var(--dim);
   }
   header :global(.meta) {
     flex-basis: 100%;
