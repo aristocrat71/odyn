@@ -67,7 +67,8 @@ Model and effort. Always give both to `new`. Pick the smallest model that does t
 
 - `haiku`, effort `low`: quick questions about an existing project, lookups, \"where is X\", \"what does Y do\".
 - `sonnet`, effort `medium`: questions that need more depth, such as explaining a flow over several files, reviewing a change, or planning a small fix.
-- `opus`, effort `high`: building, fixing and refactoring, and any change to code. Use `xhigh` or `max` for hard bugs, wide changes or design work.
+- `opus`, effort `medium`: the default for routine code changes, such as a contained fix or a small feature on a known branch.
+- `opus`, effort `high`: only for harder building, fixing and refactoring. Use `xhigh` or `max` for hard bugs, wide changes or design work.
 - `fable`: only for very extensive research across many sources. For hard building work, use `opus` with a higher effort, not `fable`.
 
 An agent keeps its model. When a follow-up needs another model, start a new agent and do not use `send`.
