@@ -4,6 +4,7 @@
 use std::fmt;
 
 use crate::choice::Choice;
+use crate::models::Models;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -13,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::{Project, ProjectId, SessionId, Timestamp};
 
 /// The format this code reads and writes. A change that old code cannot read gets a new number.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 /// The oldest format this code still reads. It is saved again as `VERSION`.
 const OLDEST: u32 = 1;
 
@@ -26,6 +27,9 @@ pub struct Saved {
     pub projects: Vec<Project>,
     /// Oldest first.
     pub sessions: Vec<SavedSession>,
+    /// Versions before 5 have none, and get the defaults.
+    #[serde(default)]
+    pub models: Models,
 }
 
 /// Format versions 1 and 2. Version 2 also kept closed sessions, which are dropped now.
@@ -46,6 +50,7 @@ impl From<SavedOld> for Saved {
             version: VERSION,
             projects: old.projects,
             sessions: old.sessions,
+            models: Models::default(),
         }
     }
 }
@@ -114,7 +119,7 @@ fn parse(text: &str) -> Result<Saved, StoreError> {
         1 | 2 => serde_json::from_str::<SavedOld>(text)
             .map_err(format)?
             .into(),
-        3 | 4 => Saved {
+        3..=5 => Saved {
             version: VERSION,
             ..serde_json::from_str(text).map_err(format)?
         },

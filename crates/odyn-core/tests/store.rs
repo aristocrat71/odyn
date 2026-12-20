@@ -65,6 +65,7 @@ fn sample() -> Saved {
         version: store::VERSION,
         projects: vec![project],
         sessions,
+        models: Default::default(),
     }
 }
 
@@ -86,7 +87,7 @@ fn the_file_is_readable_text_with_a_version_and_utc_times() {
     let folder = Folder::new();
     folder.store().save(&sample()).unwrap();
     let text = fs::read_to_string(folder.store().path()).unwrap();
-    assert!(text.starts_with("{\n  \"version\": 4,\n  \"projects\": [\n"));
+    assert!(text.starts_with("{\n  \"version\": 5,\n  \"projects\": [\n"));
     assert!(text.contains("\"created_at\": \"2026-12-04T10:15:00Z\""));
     assert!(text.contains("\"claude_session_id\": null"));
     assert!(text.ends_with("}\n"));
@@ -143,10 +144,10 @@ fn a_broken_file_gives_an_error_and_keeps_its_bytes() {
     assert!(matches!(broken(&folder, cut), StoreError::Format(_)));
     assert!(matches!(broken(&folder, ""), StoreError::Format(_)));
 
-    let newer = text_of(|json| json["version"] = 5.into());
+    let newer = text_of(|json| json["version"] = 6.into());
     let error = broken(&folder, &newer);
-    assert!(matches!(error, StoreError::Version(5)));
-    assert!(error.to_string().contains("format version 5"));
+    assert!(matches!(error, StoreError::Version(6)));
+    assert!(error.to_string().contains("format version 6"));
 
     let no_name = text_of(|json| drop(json["projects"][0].as_object_mut().unwrap().remove("name")));
     let error = broken(&folder, &no_name);
@@ -205,7 +206,7 @@ const VERSION_1: &str = r#"{
 "#;
 
 #[test]
-fn a_file_of_version_1_or_2_loads_and_is_saved_as_version_4() {
+fn a_file_of_version_1_or_2_loads_and_is_saved_as_version_5() {
     let folder = Folder::new();
     let store = folder.store();
     fs::write(store.path(), VERSION_1).unwrap();
@@ -223,7 +224,7 @@ fn a_file_of_version_1_or_2_loads_and_is_saved_as_version_4() {
     assert!(
         fs::read_to_string(store.path())
             .unwrap()
-            .starts_with("{\n  \"version\": 4,")
+            .starts_with("{\n  \"version\": 5,")
     );
 
     // Version 2 also kept closed sessions. They are dropped.
@@ -329,7 +330,7 @@ fn a_save_that_fails_is_reported_and_the_next_one_is_tried_again() {
 }
 
 #[test]
-fn a_file_of_version_3_loads_and_is_saved_as_version_4() {
+fn a_file_of_version_3_loads_and_is_saved_as_version_5() {
     let folder = Folder::new();
     let store = folder.store();
     let version_3 = VERSION_1.replace("\"version\": 1", "\"version\": 3");
@@ -341,7 +342,7 @@ fn a_file_of_version_3_loads_and_is_saved_as_version_4() {
         .rename_session(sample().sessions[0].id, "reviewer")
         .unwrap();
     let text = fs::read_to_string(store.path()).unwrap();
-    assert!(text.starts_with("{\n  \"version\": 4,"));
+    assert!(text.starts_with("{\n  \"version\": 5,"));
     assert_eq!(text.matches("\"spawned_by\": null").count(), 2);
 }
 
