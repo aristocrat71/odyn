@@ -530,6 +530,26 @@ impl Registry {
         removed.map(Entry::stop).is_some()
     }
 
+    /// Stops the program of an agent as `close` does, but keeps the agent, stopped, with
+    /// its id and its conversation. False: no such agent, or no program runs in it.
+    pub fn stop(&self, id: SessionId) -> bool {
+        let session = {
+            let mut inner = lock(&self.inner);
+            let found = inner.entries.iter().position(|entry| entry.info.id == id);
+            let Some(at) = found.filter(|at| inner.entries[*at].is_agent()) else {
+                return false;
+            };
+            let entry = &mut inner.entries[at];
+            // The exit of the stopped program is not recorded on a later start.
+            entry.run += 1;
+            entry.info.state = RunState::Stopped;
+            let session = entry.session.take();
+            inner.set_status(at, None);
+            session
+        };
+        session.is_some_and(|session| session.stop().is_ok())
+    }
+
     /// Stops every program and waits for it. The agents stay listed, as stopped, and
     /// the shells are removed.
     pub fn stop_all(&self) {
