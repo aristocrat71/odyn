@@ -211,12 +211,12 @@ fn claude_with(
 
 /// The master agent's Claude Code in `folder`: Odyn's settings, its instructions added to
 /// the system prompt, and no subagent tool. With `conversation`, that one goes on. With
-/// `task`, that is the first prompt.
+/// `task`, that is the first prompt. `files` are the settings and the instructions.
 pub fn master(
     folder: &Path,
-    settings: &Path,
-    instructions: &Path,
+    (settings, instructions): (&Path, &Path),
     conversation: Option<&str>,
+    choice: &Choice,
     task: Option<&str>,
 ) -> io::Result<CommandBuilder> {
     if conversation.is_some_and(|id| !is_conversation_id(id)) {
@@ -235,6 +235,7 @@ pub fn master(
         &instructions,
     ]);
     args.extend(["--disallowedTools", "Agent"]);
+    args.extend(choice.args());
     args.extend(task.iter().flat_map(|task| ["--", task]));
     in_login_shell("claude", &args, folder)
 }
