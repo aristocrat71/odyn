@@ -232,13 +232,17 @@ fn the_rule_for_new_names_each_kind_of_task_with_the_owners_pick() {
     let text = master::instructions(cli, &models);
     for line in [
         "- Quick analysis tasks, such as lookups, \"where is X\" and \"what does Y do\": `--model haiku --effort medium`.",
-        "- Major analysis and small code changes, such as explaining a flow over several files, reviewing a change, a contained fix or a small feature on a known branch: `--model sonnet --effort medium`.",
-        "- Major code changes, such as building, fixing and refactoring over several files: `--model opus --effort high`.",
+        "- Major analysis and small code changes, such as routine code changes, explaining a flow over several files, reviewing a change, a contained fix or a small feature on a known branch: `--model sonnet --effort medium`.",
+        "- Major code changes, such as harder building, fixing and refactoring over several files: `--model opus --effort high`.",
         "- Critical code changes, such as hard bugs, wide changes and design work: `--model opus --effort high`.",
     ] {
         assert!(text.lines().any(|have| have == line), "{line}\n{text}");
     }
     assert!(!text.contains("Pick the smallest model"), "{text}");
+    assert!(text.contains("Use `fable` only for very extensive research across many sources"));
+    // The list of efforts names them, and no fixed text asks for them.
+    assert_eq!(text.matches("xhigh").count(), 1, "{text}");
+    assert_eq!(text.matches("`max`").count(), 1, "{text}");
     assert_ne!(text, master::instructions(cli, &Models::default()));
 }
 

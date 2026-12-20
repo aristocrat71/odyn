@@ -55,11 +55,11 @@ pub const TASKS: [(&str, &str); 4] = [
     ),
     (
         "Major analysis and small code changes",
-        "explaining a flow over several files, reviewing a change, a contained fix or a small feature on a known branch",
+        "routine code changes, explaining a flow over several files, reviewing a change, a contained fix or a small feature on a known branch",
     ),
     (
         "Major code changes",
-        "building, fixing and refactoring over several files",
+        "harder building, fixing and refactoring over several files",
     ),
     (
         "Critical code changes",

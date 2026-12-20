@@ -90,6 +90,8 @@ fn rule(models: &Models) -> String {
         let (model, effort) = (&pick.model, &pick.effort);
         rule += &format!("- {kind}, such as {examples}: `--model {model} --effort {effort}`.\n");
     }
+    rule += "\nUse `fable` only for very extensive research across many sources, unless a row \
+above names it.\n";
     rule
 }
 
