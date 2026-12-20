@@ -8,6 +8,7 @@ use odyn_core::choice::Choice;
 use odyn_core::hooks::{Hooks, PROGRAM};
 use odyn_core::launch;
 use odyn_core::master::{self, Master};
+use odyn_core::models::Models;
 use odyn_core::socket::{self, ADDRESS_ENV};
 use odyn_core::statusline;
 use odyn_core::{CommandBuilder, Registry};
@@ -34,7 +35,14 @@ pub fn install(app: &App) -> Launcher {
             Hooks::install(&folder, &cli, owner.as_ref()),
             home.map_err(io::Error::other).and_then(|home| {
                 forget(app, &folder.join("master"));
-                Master::install(&folder, master::folder(&home), &cli, owner.as_ref())
+                let models = app.state::<Registry>().models();
+                Master::install(
+                    &folder,
+                    master::folder(&home),
+                    &cli,
+                    owner.as_ref(),
+                    &models,
+                )
             }),
         ),
         Err(error) => (
@@ -80,7 +88,7 @@ impl Launcher {
     /// Claude Code in `folder`, with the hooks if they are still there.
     pub fn claude(&self, folder: &Path, choice: &Choice) -> io::Result<CommandBuilder> {
         if let Some(master) = self.master_of(folder) {
-            return self.linked(master.launch(None)?);
+            return self.linked(master.launch(None, choice)?);
         }
         self.linked(launch::claude(folder, self.settings(), choice)?)
     }
@@ -102,16 +110,24 @@ impl Launcher {
     /// Claude Code in `folder`, with the conversation `id` continued.
     pub fn resume(&self, folder: &Path, id: &str, choice: &Choice) -> io::Result<CommandBuilder> {
         if let Some(master) = self.master_of(folder) {
-            return self.linked(master.launch(Some(id))?);
+            return self.linked(master.launch(Some(id), choice)?);
         }
         self.linked(launch::resume(folder, id, self.settings(), choice)?)
     }
 
     /// The master's Claude Code with a new conversation, and `first` as its first prompt.
-    pub fn fresh_master(&self, first: Option<&str>) -> io::Result<CommandBuilder> {
+    pub fn fresh_master(&self, first: Option<&str>, choice: &Choice) -> io::Result<CommandBuilder> {
+        self.linked(self.the_master()?.fresh(first, choice)?)
+    }
+
+    /// Writes the master's instructions again with the owner's `models`.
+    pub fn write_instructions(&self, models: &Models) -> io::Result<()> {
+        self.the_master()?.write_instructions(models)
+    }
+
+    fn the_master(&self) -> io::Result<&Master> {
         let master = self.master.as_ref();
-        let master = master.ok_or_else(|| io::Error::other("Odyn has no master agent."))?;
-        self.linked(master.fresh(first)?)
+        master.ok_or_else(|| io::Error::other("Odyn has no master agent."))
     }
 
     /// What Odyn types into the master to ask it for a handoff.

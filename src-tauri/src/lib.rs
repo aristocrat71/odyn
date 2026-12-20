@@ -58,6 +58,8 @@ pub fn run() {
             project::project_add,
             project::project_list,
             project::project_master,
+            project::models_get,
+            project::models_set,
             project::project_rename,
             project::project_remove,
             pty::pty_start,
