@@ -12,6 +12,7 @@ pub mod hooks;
 pub mod id;
 pub mod launch;
 pub mod master;
+pub mod models;
 pub mod name;
 pub mod notes;
 pub mod notice;
