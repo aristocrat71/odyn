@@ -112,7 +112,7 @@ fn a_permission_prompt_an_agent_caller_and_a_stopped_agent_are_refused() {
 }
 
 #[test]
-fn a_start_finds_its_project_and_the_master_runs_at_most_four_children() {
+fn a_start_finds_its_project_and_the_master_runs_at_most_eight_children() {
     let registry = Registry::default();
     let tablo = registry.add_project(Path::new("/tmp"));
     let (master, _) = agent(&registry, tablo.id);
@@ -129,6 +129,7 @@ fn a_start_finds_its_project_and_the_master_runs_at_most_four_children() {
     assert!(refused.contains(&tablo.name), "{refused}");
     assert!(may_start(&registry, Some(child), Some(master), &name).is_err());
 
+    assert_eq!(MAX_CHILDREN, 8);
     for _ in 0..MAX_CHILDREN {
         let started = registry.create_child(
             tablo.id,
@@ -142,7 +143,10 @@ fn a_start_finds_its_project_and_the_master_runs_at_most_four_children() {
         started.unwrap();
     }
     let refused = may_start(&registry, Some(master), Some(master), &name).unwrap_err();
-    assert!(refused.contains("already run"), "{refused}");
+    assert!(
+        refused.contains("8 agents that the master started already run"),
+        "{refused}"
+    );
     assert!(may_start(&registry, None, Some(master), &name).is_ok());
     registry.stop_all();
 }

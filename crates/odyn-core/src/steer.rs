@@ -104,7 +104,7 @@ fn agent(registry: &Registry, id: SessionId) -> Result<SessionInfo, String> {
 }
 
 /// The most children of the master that may run at once.
-pub const MAX_CHILDREN: usize = 4;
+pub const MAX_CHILDREN: usize = 8;
 
 /// The project in which `caller` may start an agent: `project` is its name or its id.
 pub fn may_start(
