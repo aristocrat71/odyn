@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
+use crate::handoff;
 use crate::hooks;
 use crate::launch;
 use crate::pty::CommandBuilder;
@@ -51,6 +52,7 @@ agents are doing and hand out work with these commands. Each prints one line of 
 - `{odyn} new --project P --task \"...\" --model M --effort E`: starts an agent with a first prompt.
 - `{odyn} send <id> \"...\"`: types a message into an agent.
 - `{odyn} close <id> [--force]`: closes an agent whose work is done. Its conversation is kept, and the owner can resume it.
+- `{odyn} handoff '<text>'`: only when Odyn asks for a handoff: gives your notes to the master that replaces you.
 
 Rules:
 
@@ -115,6 +117,7 @@ pub fn changed(path: &Path, started: &str) -> Option<String> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Master {
     pub folder: PathBuf,
+    cli: PathBuf,
     instructions: PathBuf,
     settings: PathBuf,
 }
@@ -140,6 +143,7 @@ impl Master {
         fs::write(&settings, text.map_err(io::Error::other)? + "\n")?;
         Ok(Self {
             folder,
+            cli: cli.to_path_buf(),
             instructions,
             settings,
         })
@@ -148,11 +152,26 @@ impl Master {
     /// The master's Claude Code, with the conversation `id` continued if there is one. It
     /// knows the version of the instructions it starts with, so `odyn-cli` sees a change.
     pub fn launch(&self, conversation: Option<&str>) -> io::Result<CommandBuilder> {
+        self.start(conversation, None)
+    }
+
+    /// The master's Claude Code with a new conversation, and `first` as its first prompt.
+    pub fn fresh(&self, first: Option<&str>) -> io::Result<CommandBuilder> {
+        self.start(None, first)
+    }
+
+    /// What Odyn types into this master to ask it for a handoff.
+    pub fn handoff_request(&self) -> String {
+        handoff::request(&agent_command(&self.cli))
+    }
+
+    fn start(&self, conversation: Option<&str>, first: Option<&str>) -> io::Result<CommandBuilder> {
         let mut command = launch::master(
             &self.folder,
             &self.settings,
             &self.instructions,
             conversation,
+            first,
         )?;
         let text = fs::read_to_string(&self.instructions)?;
         command.env(INSTRUCTIONS_ENV, &self.instructions);

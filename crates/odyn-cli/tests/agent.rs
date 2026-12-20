@@ -142,6 +142,12 @@ fn each_command_sends_its_options_and_a_bad_id_or_option_sends_nothing() {
         sent(&["search", "pty.rs", "--project", "tablo"])["data"],
         search
     );
+    let handoff = json!({ "kind": "handoff", "text": "ash: on fix-login" });
+    assert_eq!(sent(&["handoff", "ash: on fix-login"])["data"], handoff);
+    assert_eq!(
+        sent(&["handoff", "ash:", "on", "fix-login"])["data"],
+        handoff
+    );
     let read = json!({ "kind": "read", "id": id, "last": 3 });
     assert_eq!(sent(&["read", &id, "--last", "3"])["data"], read);
     let close = json!({ "kind": "close", "id": id, "force": false });
@@ -160,6 +166,7 @@ fn each_command_sends_its_options_and_a_bad_id_or_option_sends_nothing() {
         &["close"],
         &["close", "nobody"],
         &["close", &id, "--now"],
+        &["handoff"],
     ] {
         assert!(sent(wrong)["error"].is_string(), "{wrong:?}");
     }

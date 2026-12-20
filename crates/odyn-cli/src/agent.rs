@@ -13,7 +13,7 @@ use odyn_core::notice::SESSION_ENV;
 use odyn_core::socket;
 
 const NEW: [&str; 4] = ["--project", "--task", "--model", "--effort"];
-const USAGE: &str = "usage: odyn-cli agent ping | list [--project P] [--status S] | show <id> | read <id> [--last N] | search <text> [--project P] | new --project P --task T [--model haiku|sonnet|opus|fable] [--effort low|medium|high|xhigh|max] | send <id> <text> | close <id> [--force]";
+const USAGE: &str = "usage: odyn-cli agent ping | list [--project P] [--status S] | show <id> | read <id> [--last N] | search <text> [--project P] | new --project P --task T [--model haiku|sonnet|opus|fable] [--effort low|medium|high|xhigh|max] | send <id> <text> | close <id> [--force] | handoff <text>";
 
 /// How long a request may take before the program stops waiting.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -70,6 +70,9 @@ fn parse(args: &[String]) -> Result<Ask, String> {
         },
         ["send", id, text @ ..] if !text.is_empty() => Ok(Ask::Send {
             id: agent_id(id)?,
+            text: text.join(" "),
+        }),
+        ["handoff", text @ ..] if !text.is_empty() => Ok(Ask::Handoff {
             text: text.join(" "),
         }),
         ["close", id] => close(id, false),

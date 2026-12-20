@@ -7,6 +7,7 @@ pub mod control;
 pub mod conversations;
 pub mod details;
 pub mod event;
+pub mod handoff;
 pub mod hooks;
 pub mod id;
 pub mod launch;

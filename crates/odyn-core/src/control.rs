@@ -58,6 +58,10 @@ pub enum Ask {
         #[serde(default)]
         force: bool,
     },
+    /// The master's notes for the master that replaces it, when Odyn asked for them.
+    Handoff {
+        text: String,
+    },
 }
 
 /// In JSON, `{"data": ...}` or `{"error": "..."}`.

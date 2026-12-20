@@ -210,12 +210,14 @@ fn claude_with(
 }
 
 /// The master agent's Claude Code in `folder`: Odyn's settings, its instructions added to
-/// the system prompt, and no subagent tool. With `conversation`, that one goes on.
+/// the system prompt, and no subagent tool. With `conversation`, that one goes on. With
+/// `task`, that is the first prompt.
 pub fn master(
     folder: &Path,
     settings: &Path,
     instructions: &Path,
     conversation: Option<&str>,
+    task: Option<&str>,
 ) -> io::Result<CommandBuilder> {
     if conversation.is_some_and(|id| !is_conversation_id(id)) {
         let message = "The saved id of the conversation is not an id of Claude Code.";
@@ -233,6 +235,7 @@ pub fn master(
         &instructions,
     ]);
     args.extend(["--disallowedTools", "Agent"]);
+    args.extend(task.iter().flat_map(|task| ["--", task]));
     in_login_shell("claude", &args, folder)
 }
 
