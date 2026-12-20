@@ -5,15 +5,18 @@ use odyn_core::choice::Choice;
 use odyn_core::control::{self, Answer, Ask, Request};
 use odyn_core::conversations::Conversations;
 use odyn_core::socket::{self, Listener};
+use odyn_core::status::Status;
 use odyn_core::transcript::{self, Transcripts};
-use odyn_core::{ProjectId, Registry, SessionId, SessionKind, statusline, steer};
+use odyn_core::{ProjectId, Registry, SessionId, SessionKind, handoff, statusline, steer};
 use serde::Serialize;
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, mpsc};
 use std::time::Duration;
-use tauri::{App, AppHandle, Emitter, Manager};
+use tauri::{App, AppHandle, Emitter, Manager, State};
+
+use crate::hooks::Launcher;
 
 /// The event that asks the page to start an agent: the page owns each terminal.
 const BIRTH: &str = "agent-new";
@@ -25,6 +28,8 @@ const MOST_READ: usize = 50;
 
 /// How long a request waits for the page. `odyn-cli` waits a little longer.
 const PAGE_PATIENCE: Duration = Duration::from_secs(8);
+/// How long Odyn waits for the master's handoff. The page says "2 minutes".
+const HANDOFF_PATIENCE: Duration = Duration::from_secs(120);
 
 #[derive(Clone, Serialize)]
 struct Birth {
@@ -53,6 +58,18 @@ impl Births {
     }
 }
 
+/// The one handoff that Odyn waits for, if any.
+#[derive(Default)]
+struct Handoffs(Mutex<Option<mpsc::Sender<String>>>);
+
+impl Handoffs {
+    fn waiting(&self) -> std::sync::MutexGuard<'_, Option<mpsc::Sender<String>>> {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
 /// Tauri keeps one value per type, and the status listener is already kept.
 struct Control {
     _listener: Listener,
@@ -65,6 +82,7 @@ pub fn listen(app: &App) {
         return;
     };
     app.manage(Births::default());
+    app.manage(Handoffs::default());
     app.manage(Transcripts::default());
     let handle = app.handle().clone();
     let listener = Listener::bind_control(&address, move |line| {
@@ -121,6 +139,7 @@ fn respond(app: &AppHandle, request: Request) -> Answer {
                 Err(refusal) => Answer::Error(refusal),
             }
         }
+        Ask::Handoff { text } => take_handoff(app, request.caller, &text),
         Ask::Close { id, force } => {
             let registry = app.state::<Registry>();
             match steer::close(&registry, request.caller, registry.master(), id, force) {
@@ -132,6 +151,58 @@ fn respond(app: &AppHandle, request: Request) -> Answer {
             }
         }
     }
+}
+
+/// Gives the master's handoff to the relaunch that waits for it. A handoff that is too
+/// large is refused, so the master can shorten it.
+fn take_handoff(app: &AppHandle, caller: Option<SessionId>, text: &str) -> Answer {
+    let registry = app.state::<Registry>();
+    if caller.is_none() || caller != registry.master() {
+        return Answer::error("Only the master agent gives a handoff.");
+    }
+    let handoffs = app.state::<Handoffs>();
+    let mut waiting = handoffs.waiting();
+    let Some(relaunch) = waiting.as_ref() else {
+        return Answer::error("Odyn did not ask for a handoff.");
+    };
+    match handoff::checked(text) {
+        Ok(text) => {
+            let _ = relaunch.send(text);
+            *waiting = None;
+            Answer::Data(json!({ "handoff": "received" }))
+        }
+        Err(refusal) => Answer::Error(refusal),
+    }
+}
+
+/// Asks the running master for a handoff, and waits for it. An error is a sentence for
+/// the owner: the master does not run, is busy, or did not answer in time.
+#[tauri::command]
+pub async fn master_handoff(
+    app: AppHandle,
+    launcher: State<'_, Launcher>,
+) -> Result<String, String> {
+    let registry = app.state::<Registry>();
+    let master = registry.master().ok_or("Odyn has no master agent.")?;
+    let session = registry.get(master).ok_or("The master does not run.")?;
+    let status = registry.reported(master).and_then(|known| known.status);
+    if status.is_some_and(|report| matches!(report.status, Status::Working | Status::Waiting)) {
+        return Err("The master is busy, so it could not write a handoff.".into());
+    }
+    let asked = launcher
+        .handoff_request()
+        .ok_or("Odyn has no master agent.")?;
+    let (relaunch, handoff) = mpsc::channel();
+    *app.state::<Handoffs>().waiting() = Some(relaunch);
+    if let Err(error) = session.send_command(&asked) {
+        *app.state::<Handoffs>().waiting() = None;
+        return Err(error.to_string());
+    }
+    let waited =
+        tauri::async_runtime::spawn_blocking(move || handoff.recv_timeout(HANDOFF_PATIENCE));
+    let handoff = waited.await.map_err(|error| error.to_string())?;
+    *app.state::<Handoffs>().waiting() = None;
+    handoff.map_err(|_| "The master did not write a handoff within 2 minutes.".into())
 }
 
 fn read(app: &AppHandle, id: SessionId, last: usize) -> Answer {

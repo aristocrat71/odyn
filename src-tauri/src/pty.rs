@@ -2,6 +2,7 @@
 
 use crate::hooks::Launcher;
 use odyn_core::choice::Choice;
+use odyn_core::handoff;
 use odyn_core::launch::{self, StartFailure};
 use odyn_core::{Exit, ProjectId, Refused, Registry, Session, SessionId};
 use odyn_core::{SessionInfo, Size};
@@ -159,6 +160,36 @@ pub fn pty_restart(
     let command = launcher
         .claude(&info.folder, &info.choice)
         .map_err(|error| error.to_string())?;
+    let (output, exit) = (send_output(on_output), send_exit(on_exit));
+    registry
+        .restart(id, command, Size { rows, cols }, output, exit)
+        .map_err(shell_error)
+}
+
+/// Stops the master agent's program and starts it again with a new conversation, with
+/// the instructions and settings as they are now, and the old master's `handoff` if there
+/// is one. The old conversation stays saved.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub fn pty_relaunch_master(
+    registry: State<Registry>,
+    launcher: State<Launcher>,
+    id: SessionId,
+    handoff: Option<String>,
+    cols: u16,
+    rows: u16,
+    on_output: Channel<InvokeResponseBody>,
+    on_exit: Channel<Ended>,
+) -> Result<SessionInfo, String> {
+    if registry.master() != Some(id) {
+        return Err("Only the master agent starts again with a new conversation.".into());
+    }
+    let first = handoff.as_deref().map(handoff::checked).transpose()?;
+    let first = first.as_deref().map(handoff::first_prompt);
+    let command = launcher
+        .fresh_master(first.as_deref())
+        .map_err(|error| error.to_string())?;
+    registry.stop(id);
     let (output, exit) = (send_output(on_output), send_exit(on_exit));
     registry
         .restart(id, command, Size { rows, cols }, output, exit)
