@@ -1,11 +1,14 @@
 //! `odyn-cli agent ...`: asks the app about its agents. It prints one line of JSON,
-//! `{"data": ...}` or `{"error": "..."}`, and exits with 1 on an error.
+//! `{"data": ...}` or `{"error": "..."}`, and exits with 1 on an error. For a master whose
+//! instructions changed after it started, the line also has a `notice`.
 
 use std::env;
+use std::path::Path;
 use std::time::Duration;
 
 use odyn_core::SessionId;
 use odyn_core::control::{Answer, Ask, Request};
+use odyn_core::master;
 use odyn_core::notice::SESSION_ENV;
 use odyn_core::socket;
 
@@ -20,8 +23,18 @@ pub fn run(args: &[String]) -> ! {
         Ok(ask) => request(ask),
         Err(usage) => Answer::error(usage),
     };
-    println!("{}", String::from_utf8_lossy(&answer.to_line()));
+    let mut line: serde_json::Value = serde_json::from_slice(&answer.to_line()).unwrap_or_default();
+    if let Some(notice) = changed_instructions() {
+        line["notice"] = notice.into();
+    }
+    println!("{line}");
     std::process::exit(matches!(answer, Answer::Error(_)) as i32);
+}
+
+fn changed_instructions() -> Option<String> {
+    let path = env::var_os(master::INSTRUCTIONS_ENV)?;
+    let started = env::var(master::VERSION_ENV).ok()?;
+    master::changed(Path::new(&path), &started)
 }
 
 fn parse(args: &[String]) -> Result<Ask, String> {

@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use odyn_core::SessionId;
 use odyn_core::control::{self, Answer, Ask, Request};
+use odyn_core::master;
 use odyn_core::notice::SESSION_ENV;
 use odyn_core::socket::{ADDRESS_ENV, Listener, control_address};
 use serde_json::{Value, json};
@@ -31,11 +32,23 @@ impl Drop for Folder {
 }
 
 fn agent(folder: &Folder, caller: Option<&str>, args: &[&str]) -> (Value, Output) {
+    agent_with(folder, caller, args, &[])
+}
+
+fn agent_with(
+    folder: &Folder,
+    caller: Option<&str>,
+    args: &[&str],
+    master: &[(&str, &str)],
+) -> (Value, Output) {
     let mut command = Command::new(env!("CARGO_BIN_EXE_odyn-cli"));
     command
         .arg("agent")
         .args(args)
-        .env(ADDRESS_ENV, folder.status());
+        .env(ADDRESS_ENV, folder.status())
+        .env_remove(master::INSTRUCTIONS_ENV)
+        .env_remove(master::VERSION_ENV)
+        .envs(master.iter().copied());
     match caller {
         Some(caller) => command.env(SESSION_ENV, caller),
         None => command.env_remove(SESSION_ENV),
@@ -177,4 +190,68 @@ fn close_prints_the_closed_agent_or_the_refusal() {
             .unwrap()
             .contains("close <id> [--force]")
     );
+}
+
+#[test]
+fn every_command_and_flag_of_the_usage_is_in_the_master_instructions() {
+    let folder = Folder::new();
+    let (line, _) = agent(&folder, None, &["fly"]);
+    let usage = line["error"].as_str().unwrap();
+    let usage = usage.strip_prefix("usage: odyn-cli agent ").unwrap();
+    let cli = std::path::Path::new("/Applications/Odyn.app/odyn-cli");
+    let text = master::instructions(cli);
+    let commands: Vec<&str> = usage.split(" | ").collect();
+    assert!(commands.len() >= 8, "{usage}");
+    for command in commands {
+        let words: Vec<&str> = command.split(' ').collect();
+        let start = format!("- `{cli} agent {}", words[0], cli = cli.display());
+        let Some(entry) = text.lines().find(|line| line.starts_with(&start)) else {
+            panic!("no `{}` in the instructions:\n{text}", words[0]);
+        };
+        for word in words.iter().map(|word| word.trim_matches(['[', ']'])) {
+            if word.starts_with("--") {
+                assert!(entry.contains(word), "{word} is not in: {entry}");
+            }
+            for value in word.split('|').filter(|_| word.contains('|')) {
+                assert!(text.contains(&format!("`{value}`")), "{value}");
+            }
+        }
+    }
+    let listed = text
+        .matches(&format!("- `{} agent ", cli.display()))
+        .count();
+    assert_eq!(listed, usage.split(" | ").count(), "{text}");
+}
+
+#[test]
+fn a_master_with_changed_instructions_gets_a_notice_on_every_answer() {
+    let folder = Folder::new();
+    std::fs::create_dir_all(&folder.0).unwrap();
+    let file = folder.0.join("master-instructions.md");
+    std::fs::write(&file, "- `odyn-cli agent new --project P --task T`").unwrap();
+    let old = master::version("- `odyn-cli agent new --project P --task T`");
+    let path = file.to_string_lossy();
+    let started = |version: &str| {
+        let env = [
+            (master::INSTRUCTIONS_ENV, path.as_ref()),
+            (master::VERSION_ENV, version),
+        ];
+        (
+            agent_with(&folder, None, &["ping"], &env).0,
+            agent_with(&folder, None, &["fly"], &env).0,
+        )
+    };
+
+    let (ping, wrong) = started(&old);
+    assert!(ping.get("notice").is_none(), "{ping}");
+    assert!(wrong.get("notice").is_none(), "{wrong}");
+    std::fs::write(&file, "- `odyn-cli agent new --model M --effort E`").unwrap();
+    let (ping, wrong) = started(&old);
+    for line in [ping, wrong] {
+        let notice = line["notice"].as_str().unwrap();
+        assert!(notice.contains(path.as_ref()), "{notice}");
+        assert!(line["error"].is_string());
+    }
+    let (ping, _) = agent(&folder, None, &["ping"]);
+    assert!(ping.get("notice").is_none(), "{ping}");
 }

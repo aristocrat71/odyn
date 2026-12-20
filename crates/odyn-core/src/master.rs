@@ -16,6 +16,9 @@ pub const NAME: &str = "Master";
 pub const ORCHESTRATOR: &str = "Orchestrator";
 const INSTRUCTIONS: &str = "master-instructions.md";
 const SETTINGS: &str = "master-settings.json";
+/// Set on the master: its instructions file, and the version of it that the master started with.
+pub const INSTRUCTIONS_ENV: &str = "ODYN_MASTER_INSTRUCTIONS";
+pub const VERSION_ENV: &str = "ODYN_MASTER_VERSION";
 
 /// The command that the master runs, as a shell command.
 pub fn agent_command(cli: &Path) -> String {
@@ -40,13 +43,14 @@ pub fn instructions(cli: &Path) -> String {
 project. You do not edit code or run project commands yourself. You find out what \
 agents are doing and hand out work with these commands. Each prints one line of JSON.
 
+- `{odyn} ping`: tells whether Odyn answers.
 - `{odyn} list [--project P] [--status S]`: every agent, with a short card.
 - `{odyn} show <id>`: one agent in full, with the files it edited.
 - `{odyn} search \"<text>\" [--project P]`: the agents whose card, edited files or messages hold the text.
 - `{odyn} read <id> [--last N]`: the last messages of an agent.
 - `{odyn} new --project P --task \"...\" --model M --effort E`: starts an agent with a first prompt.
 - `{odyn} send <id> \"...\"`: types a message into an agent.
-- `{odyn} close <id>`: closes an agent whose work is done. Its conversation is kept, and the owner can resume it.
+- `{odyn} close <id> [--force]`: closes an agent whose work is done. Its conversation is kept, and the owner can resume it.
 
 Rules:
 
@@ -57,6 +61,7 @@ Rules:
 - Never answer an agent's permission prompt. Odyn refuses to send to an agent that waits for one.
 - To end an agent, use `close`, never `send` with `/exit`. Odyn refuses to close an agent that works unless you add `--force`, so add it only when the owner asks.
 - Keep reports short: who, what state, what they need.
+- If an answer has a `notice` that your instructions changed, read the file that it names before you go on, and follow that file in place of these instructions. Read each version once.
 
 Model and effort. Always give both to `new`. Pick the smallest model that does the task well:
 
@@ -70,12 +75,39 @@ An agent keeps its model. When a follow-up needs another model, start a new agen
     )
 }
 
-/// Claude Code's settings for the master: Odyn's hooks, and leave to run `odyn-cli agent`.
-pub fn settings(cli: &Path, owner: Option<&Value>) -> Value {
+/// Claude Code's settings for the master: Odyn's hooks, and leave to run `odyn-cli agent`
+/// and to read its `instructions` file again.
+pub fn settings(cli: &Path, instructions: &Path, owner: Option<&Value>) -> Value {
     let mut settings = hooks::settings(cli, owner);
-    let rule = format!("Bash({} *)", agent_command(cli));
-    settings["permissions"] = json!({ "allow": [rule] });
+    let mut allow = vec![format!("Bash({} *)", agent_command(cli))];
+    let path = instructions.to_string_lossy();
+    // Claude Code reads a rule path that starts with `//` as absolute.
+    if path.starts_with('/') {
+        allow.push(format!("Read(/{path})"));
+    }
+    settings["permissions"] = json!({ "allow": allow });
     settings
+}
+
+/// A short fingerprint of the instructions, the same in every build of Odyn (FNV-1a).
+pub fn version(text: &str) -> String {
+    let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    });
+    format!("{hash:016x}")
+}
+
+/// The notice for a master that started with the version `started`, when the file at
+/// `path` now holds other instructions. A missing file gives none.
+pub fn changed(path: &Path, started: &str) -> Option<String> {
+    let now = version(&fs::read_to_string(path).ok()?);
+    (now != started).then(|| {
+        format!(
+            "Odyn changed your instructions after this session started. Read {} (version \
+{now}) and follow it in place of the instructions you started with.",
+            path.display()
+        )
+    })
 }
 
 /// The master's files, as written at the start of the app.
@@ -103,7 +135,7 @@ impl Master {
         let instructions = data.join(INSTRUCTIONS);
         fs::write(&instructions, self::instructions(cli))?;
         let settings = data.join(SETTINGS);
-        let text = serde_json::to_string_pretty(&self::settings(cli, owner));
+        let text = serde_json::to_string_pretty(&self::settings(cli, &instructions, owner));
         fs::write(&settings, text.map_err(io::Error::other)? + "\n")?;
         Ok(Self {
             folder,
@@ -112,13 +144,18 @@ impl Master {
         })
     }
 
-    /// The master's Claude Code, with the conversation `id` continued if there is one.
+    /// The master's Claude Code, with the conversation `id` continued if there is one. It
+    /// knows the version of the instructions it starts with, so `odyn-cli` sees a change.
     pub fn launch(&self, conversation: Option<&str>) -> io::Result<CommandBuilder> {
-        launch::master(
+        let mut command = launch::master(
             &self.folder,
             &self.settings,
             &self.instructions,
             conversation,
-        )
+        )?;
+        let text = fs::read_to_string(&self.instructions)?;
+        command.env(INSTRUCTIONS_ENV, &self.instructions);
+        command.env(VERSION_ENV, version(&text));
+        Ok(command)
     }
 }
