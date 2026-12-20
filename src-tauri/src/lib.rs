@@ -64,6 +64,8 @@ pub fn run() {
             pty::shell_start,
             pty::pty_restart,
             pty::pty_resume,
+            pty::pty_relaunch_master,
+            control::master_handoff,
             pty::pty_list,
             pty::pty_rename,
             pty::pty_write,

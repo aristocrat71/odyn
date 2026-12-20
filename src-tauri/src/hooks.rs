@@ -107,6 +107,18 @@ impl Launcher {
         self.linked(launch::resume(folder, id, self.settings(), choice)?)
     }
 
+    /// The master's Claude Code with a new conversation, and `first` as its first prompt.
+    pub fn fresh_master(&self, first: Option<&str>) -> io::Result<CommandBuilder> {
+        let master = self.master.as_ref();
+        let master = master.ok_or_else(|| io::Error::other("Odyn has no master agent."))?;
+        self.linked(master.fresh(first)?)
+    }
+
+    /// What Odyn types into the master to ask it for a handoff.
+    pub fn handoff_request(&self) -> Option<String> {
+        self.master.as_ref().map(Master::handoff_request)
+    }
+
     /// The master, when `folder` is its folder.
     fn master_of(&self, folder: &Path) -> Option<&Master> {
         self.master

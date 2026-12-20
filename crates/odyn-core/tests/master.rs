@@ -22,8 +22,11 @@ fn folder() -> Folder {
     Folder(folder)
 }
 
-fn script(master: &Master, conversation: Option<&str>) -> String {
-    let command = master.launch(conversation).unwrap();
+fn launched(master: &Master, conversation: Option<&str>) -> String {
+    script(&master.launch(conversation).unwrap())
+}
+
+fn script(command: &CommandBuilder) -> String {
     command
         .get_argv()
         .last()
@@ -35,9 +38,14 @@ fn script(master: &Master, conversation: Option<&str>) -> String {
 #[test]
 fn the_master_may_run_odyn_cli_agent_and_has_odyns_hooks() {
     let cli = Path::new("/Applications/My Odyn.app/odyn-cli");
-    let settings = master::settings(cli, None);
+    let file = Path::new("/Users/ada/Library/Application Support/odyn/master-instructions.md");
+    let settings = master::settings(cli, file, None);
     let rule = "Bash('/Applications/My Odyn.app/odyn-cli' agent *)";
-    assert_eq!(settings["permissions"]["allow"], serde_json::json!([rule]));
+    let read = format!("Read(/{})", file.display());
+    assert_eq!(
+        settings["permissions"]["allow"],
+        serde_json::json!([rule, read])
+    );
     assert_eq!(settings["hooks"], hooks::settings(cli, None)["hooks"]);
     let text = master::instructions(cli);
     for model in odyn_core::choice::MODELS {
@@ -60,7 +68,7 @@ fn install_writes_the_files_and_the_launch_uses_them_without_the_subagent_tool()
     let master = Master::install(&data.0, work.clone(), &cli, None).unwrap();
     assert_eq!(master.folder, work);
 
-    let started = script(&master, None);
+    let started = launched(&master, None);
     let quoted = |name: &str| format!("'{}'", data.0.join(name).display());
     let settings = quoted("master-settings.json");
     let instructions = quoted("master-instructions.md");
@@ -71,7 +79,7 @@ fn install_writes_the_files_and_the_launch_uses_them_without_the_subagent_tool()
         started.ends_with(&format!("exec claude {args}")),
         "{started}"
     );
-    let resumed = script(&master, Some("5f1c"));
+    let resumed = launched(&master, Some("5f1c"));
     assert!(
         resumed.ends_with(&format!("exec claude --resume 5f1c {args}")),
         "{resumed}"
@@ -79,6 +87,75 @@ fn install_writes_the_files_and_the_launch_uses_them_without_the_subagent_tool()
     assert!(master.launch(Some("--version")).is_err());
     let written = fs::read_to_string(data.0.join("master-instructions.md")).unwrap();
     assert!(written.contains("master agent"));
+}
+
+#[test]
+fn the_launch_names_the_version_of_the_instructions_and_a_change_gives_a_notice() {
+    let data = folder();
+    let cli = data.0.join("odyn-cli");
+    fs::write(&cli, "").unwrap();
+    let master = Master::install(&data.0, data.0.clone(), &cli, None).unwrap();
+    let file = data.0.join("master-instructions.md");
+    let command = master.launch(None).unwrap();
+    let env = |name| {
+        command
+            .get_env(name)
+            .unwrap()
+            .to_string_lossy()
+            .into_owned()
+    };
+    assert_eq!(env(master::INSTRUCTIONS_ENV), file.to_string_lossy());
+    let started = env(master::VERSION_ENV);
+    assert_eq!(started, master::version(&master::instructions(&cli)));
+    assert_eq!(master::changed(&file, &started), None);
+
+    fs::write(&file, "- `odyn-cli agent new --project P --task T`").unwrap();
+    let notice = master::changed(&file, &started).unwrap();
+    assert!(notice.contains(&file.display().to_string()), "{notice}");
+    let now = master::version("- `odyn-cli agent new --project P --task T`");
+    assert!(notice.contains(&now), "{notice}");
+    assert_ne!(now, started);
+
+    Master::install(&data.0, data.0.clone(), &cli, None).unwrap();
+    assert_eq!(master::changed(&file, &started), None);
+    fs::remove_file(&file).unwrap();
+    assert_eq!(master::changed(&file, &started), None);
+    assert!(master.launch(None).is_err());
+}
+
+#[test]
+fn a_fresh_master_has_a_new_conversation_the_handoff_first_and_the_version() {
+    let data = folder();
+    let cli = data.0.join("odyn-cli");
+    fs::write(&cli, "").unwrap();
+    let master = Master::install(&data.0, data.0.clone(), &cli, None).unwrap();
+    let file = data.0.join("master-instructions.md");
+    let version = master::version(&fs::read_to_string(&file).unwrap());
+
+    let first = odyn_core::handoff::first_prompt("ash: on fix-login, waits for review");
+    let command = master.fresh(Some(&first)).unwrap();
+    let started = script(&command);
+    assert!(!started.contains("--resume"), "{started}");
+    assert!(
+        started.ends_with("--disallowedTools Agent -- 'This is a new master session. The master before you left this handoff. Check it with `list` before you act on it, then wait for the owner.\n\nash: on fix-login, waits for review'"),
+        "{started}"
+    );
+    let env = command.get_env(master::VERSION_ENV).unwrap();
+    assert_eq!(env.to_string_lossy(), version);
+    assert!(script(&master.fresh(None).unwrap()).ends_with("--disallowedTools Agent"));
+
+    let asked = master.handoff_request();
+    assert!(
+        asked.contains(&format!("'{}' agent handoff", cli.display())),
+        "{asked}"
+    );
+}
+
+#[test]
+fn the_version_is_fixed_for_a_text_and_tells_texts_apart() {
+    assert_eq!(master::version(""), "cbf29ce484222325");
+    assert_eq!(master::version("a"), "af63dc4c8601ec8c");
+    assert_ne!(master::version("--model"), master::version("--modem"));
 }
 
 #[test]

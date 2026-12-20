@@ -2,6 +2,7 @@
 import { expect, test } from "bun:test";
 import { agentOf, fullName, glyph, meta, oneLine, shortBranch } from "./agents";
 import { shortCount, startLabel, statusLabel, tally } from "./agents";
+import { freshWarning, startsFresh } from "./agents";
 import type { Agent, Details, Report } from "./agents";
 
 const info = {
@@ -157,4 +158,21 @@ test("the tooltip of a name is Claude Code's whole topic, when Odyn knows it", (
 test("a token count is short", () => {
   const counts = [950, 1_000, 285_942, 999_499, 999_500, 1_000_000, 1_500_000].map(shortCount);
   expect(counts).toEqual(["950", "1k", "286k", "999k", "1M", "1M", "1.5M"]);
+});
+
+test("the master starts with a new conversation only when it runs or has one saved", () => {
+  const running = agentOf({ ...info, state: { type: "running" } });
+  const never = agentOf({ ...info, state: { type: "stopped" } });
+  const saved = agentOf({ ...info, resumable: true, state: { type: "stopped" } });
+  expect([running, never, saved].map(startsFresh)).toEqual([true, false, true]);
+});
+
+test("the question before a new conversation names the children that keep running", () => {
+  expect(freshWarning(0)).toBe("");
+  expect(freshWarning(1)).toBe(
+    "The agent that it started keeps running, and the new master still sees it.",
+  );
+  expect(freshWarning(3)).toBe(
+    "The 3 agents that it started keep running, and the new master still sees them.",
+  );
 });
