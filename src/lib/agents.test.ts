@@ -168,12 +168,11 @@ test("the master starts with a new conversation only when it runs or has one sav
 });
 
 test("the question before a new conversation names the children that keep running", () => {
-  const first = "The new master starts without this conversation, which stays saved.";
-  expect(freshWarning(0)).toBe(first);
+  expect(freshWarning(0)).toBe("");
   expect(freshWarning(1)).toBe(
-    `${first} The agent that it started keeps running, and the new master still sees it.`,
+    "The agent that it started keeps running, and the new master still sees it.",
   );
   expect(freshWarning(3)).toBe(
-    `${first} The 3 agents that it started keep running, and the new master still sees them.`,
+    "The 3 agents that it started keep running, and the new master still sees them.",
   );
 });

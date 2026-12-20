@@ -148,15 +148,13 @@ export function startsFresh(agent: Agent): boolean {
   return agent.status === "running" || agent.resumable;
 }
 
-/** The question before the master starts again with a new conversation. */
+/** The line before a relaunch about the master's children. Empty when it has none. */
 export function freshWarning(children: number): string {
-  const first = "The new master starts without this conversation, which stays saved.";
-  if (!children) return first;
+  if (!children) return "";
   if (children === 1) {
-    return `${first} The agent that it started keeps running, and the new master still sees it.`;
+    return "The agent that it started keeps running, and the new master still sees it.";
   }
-  const kept = `The ${children} agents that it started keep running`;
-  return `${first} ${kept}, and the new master still sees them.`;
+  return `The ${children} agents that it started keep running, and the new master still sees them.`;
 }
 
 function waitingLine({ reason, tool }: Report): string {

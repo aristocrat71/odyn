@@ -39,12 +39,11 @@
   style:top="{box.bottom + 6}px"
 >
   <h2>Relaunch master</h2>
-  <p>{freshWarning(children)}</p>
+  {#if children}<p>{freshWarning(children)}</p>{/if}
   <label>
     <input type="checkbox" bind:checked={prepare} disabled={!canAsk || status !== null} />
     Prepare handoff
   </label>
-  {#if !canAsk}<p>The master does not run, so it cannot write a handoff.</p>{/if}
   {#if status}<p role="status">{status}</p>{/if}
   <div class="row">
     <button class="btn" disabled={status !== null} onclick={() => onconfirm(prepare && canAsk)}
