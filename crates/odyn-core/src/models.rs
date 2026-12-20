@@ -34,15 +34,15 @@ pub struct Models {
     pub critical: Pick,
 }
 
-/// The rules of the master's instructions before the owner could set them.
+/// The owner's rules: haiku for lookups, opus medium for routine work, opus high for the rest.
 impl Default for Models {
     fn default() -> Self {
         Self {
             master: Pick::new("opus", "medium"),
-            quick: Pick::new("haiku", "low"),
+            quick: Pick::new("haiku", "medium"),
             analysis: Pick::new("opus", "medium"),
             major: Pick::new("opus", "high"),
-            critical: Pick::new("opus", "xhigh"),
+            critical: Pick::new("opus", "high"),
         }
     }
 }

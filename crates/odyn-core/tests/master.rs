@@ -231,10 +231,10 @@ fn the_rule_for_new_names_each_kind_of_task_with_the_owners_pick() {
     };
     let text = master::instructions(cli, &models);
     for line in [
-        "- Quick analysis tasks, such as lookups, \"where is X\" and \"what does Y do\": `--model haiku --effort low`.",
+        "- Quick analysis tasks, such as lookups, \"where is X\" and \"what does Y do\": `--model haiku --effort medium`.",
         "- Major analysis and small code changes, such as explaining a flow over several files, reviewing a change, a contained fix or a small feature on a known branch: `--model sonnet --effort medium`.",
         "- Major code changes, such as building, fixing and refactoring over several files: `--model opus --effort high`.",
-        "- Critical code changes, such as hard bugs, wide changes and design work: `--model opus --effort xhigh`.",
+        "- Critical code changes, such as hard bugs, wide changes and design work: `--model opus --effort high`.",
     ] {
         assert!(text.lines().any(|have| have == line), "{line}\n{text}");
     }
@@ -276,7 +276,7 @@ fn the_master_starts_with_its_own_model_and_new_rules_reach_it_as_a_notice() {
     assert!(
         fs::read_to_string(&file)
             .unwrap()
-            .contains("`--model sonnet --effort low`")
+            .contains("`--model sonnet --effort medium`")
     );
 }
 

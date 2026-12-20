@@ -10,7 +10,7 @@ fn pick(model: &str, effort: &str) -> Pick {
 }
 
 #[test]
-fn the_defaults_are_the_old_rules_and_a_wrong_value_names_its_row() {
+fn the_defaults_are_the_owners_rules_and_a_wrong_value_names_its_row() {
     let models = Models::default();
     assert_eq!(models.master, pick("opus", "medium"));
     let tasks = models
@@ -18,7 +18,7 @@ fn the_defaults_are_the_old_rules_and_a_wrong_value_names_its_row() {
         .map(|pick| format!("{} {}", pick.model, pick.effort));
     assert_eq!(
         tasks,
-        ["haiku low", "opus medium", "opus high", "opus xhigh"]
+        ["haiku medium", "opus medium", "opus high", "opus high"]
     );
 
     let shouted = Models {

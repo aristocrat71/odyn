@@ -4,10 +4,10 @@ import { changed, problem, ROWS, type Models } from "./models";
 
 const saved: Models = {
   master: { model: "opus", effort: "medium" },
-  quick: { model: "haiku", effort: "low" },
+  quick: { model: "haiku", effort: "medium" },
   analysis: { model: "opus", effort: "medium" },
   major: { model: "opus", effort: "high" },
-  critical: { model: "opus", effort: "xhigh" },
+  critical: { model: "opus", effort: "high" },
 };
 
 test("the panel has the five rows in order", () => {
