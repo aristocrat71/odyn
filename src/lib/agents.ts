@@ -143,6 +143,22 @@ export function startLabel(agent: Agent): "Resume" | "Start again" {
   return agent.resumable ? "Resume" : "Start again";
 }
 
+/** True when the master can start again with a new conversation: it runs, or has one saved. */
+export function startsFresh(agent: Agent): boolean {
+  return agent.status === "running" || agent.resumable;
+}
+
+/** The question before the master starts again with a new conversation. */
+export function freshWarning(children: number): string {
+  const first = "The new master starts without this conversation, which stays saved.";
+  if (!children) return first;
+  if (children === 1) {
+    return `${first} The agent that it started keeps running, and the new master still sees it.`;
+  }
+  const kept = `The ${children} agents that it started keep running`;
+  return `${first} ${kept}, and the new master still sees them.`;
+}
+
 function waitingLine({ reason, tool }: Report): string {
   if (reason === "failed") return "Stopped on an error";
   if (reason !== "permission") return "Needs an answer";

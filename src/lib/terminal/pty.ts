@@ -109,6 +109,23 @@ export function resumeClaude(id: string, size: Size, onOutput: OnOutput, onExit:
   return start("pty_resume", { id, ...size }, onOutput, onExit);
 }
 
+/** Stops the master's program and starts it with a new conversation and the current
+ * instructions. A handoff of the old master is the new one's first prompt. */
+export function relaunchMaster(
+  id: string,
+  size: Size,
+  onOutput: OnOutput,
+  onExit: OnExit,
+  handoff: string | null,
+) {
+  return start("pty_relaunch_master", { id, handoff, ...size }, onOutput, onExit);
+}
+
+/** Asks the running master for a handoff. A rejection is a sentence: busy, or no answer in time. */
+export function askHandoff(): Promise<string> {
+  return invoke<string>("master_handoff");
+}
+
 /** Renames a session. A rejection carries a sentence, for example that the name is in use. */
 export function renameSession(id: string, name: string): Promise<SessionInfo> {
   return invoke<SessionInfo>("pty_rename", { id, name });
