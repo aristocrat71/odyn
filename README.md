@@ -20,7 +20,8 @@
 
 The Master tab holds one agent that starts and tracks the others. It edits no code.
 
-- Models: Haiku for lookups, Sonnet for deeper questions, Opus with effort medium for code changes.
+- Default models: Haiku for lookups, Opus with effort medium to xhigh for the rest.
+- The spanner button, top right, sets the model and effort of the master and of each kind of task.
 - At most 8 agents at a time.
 - Never answers an agent's permission prompt.
 - Relaunch master: new conversation, current instructions. Its agents keep running.
