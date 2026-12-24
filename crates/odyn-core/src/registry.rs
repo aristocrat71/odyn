@@ -11,6 +11,7 @@ use crate::choice::Choice;
 use crate::details::{Details, Update};
 use crate::launch;
 use crate::master;
+use crate::models::Models;
 use crate::name;
 use crate::notice::{Message, PROJECT_ENV, SESSION_ENV};
 use crate::pty::{CommandBuilder, Exit, Size};
@@ -114,6 +115,7 @@ struct Inner {
     resume_watcher: Option<ResumeWatcher>,
     /// The built-in project of the master agent.
     master: Option<ProjectId>,
+    models: Models,
 }
 
 /// One lock for projects and sessions, so a rule about both sees one state.
@@ -209,6 +211,26 @@ impl Registry {
         inner.orchestrator(&project);
         inner.save();
         project
+    }
+
+    /// The owner's models and efforts.
+    pub fn models(&self) -> Models {
+        lock(&self.inner).models.clone()
+    }
+
+    /// Saves the owner's models and efforts. The master starts with its own at its next start.
+    pub fn set_models(&self, models: &Models) -> Result<Models, String> {
+        let models = models.checked()?;
+        let mut inner = lock(&self.inner);
+        inner.models = models.clone();
+        let choice = models.master.choice();
+        let master = inner.master;
+        let here = |entry: &&mut Entry| Some(entry.info.project) == master && entry.is_agent();
+        if let Some(entry) = inner.entries.iter_mut().find(here) {
+            entry.info.choice = choice;
+        }
+        inner.save();
+        Ok(models)
     }
 
     pub fn master_project(&self) -> Option<ProjectId> {
@@ -675,8 +697,10 @@ impl Inner {
     /// Gives the Master project its one agent, stopped, named "Orchestrator".
     fn orchestrator(&mut self, project: &Project) {
         let here = |entry: &Entry| entry.info.project == project.id && entry.is_agent();
+        let choice = self.models.master.choice();
         if let Some(entry) = self.entries.iter_mut().find(|entry| here(entry)) {
             entry.info.name = master::ORCHESTRATOR.into();
+            entry.info.choice = choice;
             return;
         }
         self.entries.push(Entry::stopped(SavedSession {
@@ -687,7 +711,7 @@ impl Inner {
             created_at: Timestamp::now(),
             claude_session_id: None,
             spawned_by: None,
-            choice: Choice::default(),
+            choice,
         }));
     }
 
@@ -771,6 +795,7 @@ impl Inner {
 
     fn restore(&mut self, saved: Saved) {
         self.projects = Projects::from(saved.projects);
+        self.models = saved.models.checked().unwrap_or_default();
         self.entries = saved.sessions.into_iter().map(Entry::stopped).collect();
     }
 
@@ -788,6 +813,7 @@ impl Inner {
             version: store::VERSION,
             projects: self.projects.list().to_vec(),
             sessions: agents.map(Entry::saved).collect(),
+            models: self.models.clone(),
         };
         let failed = store.save(&saved).err().map(|error| StoreProblem {
             sentence: format!(

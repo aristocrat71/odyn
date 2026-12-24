@@ -206,7 +206,7 @@ fn every_command_and_flag_of_the_usage_is_in_the_master_instructions() {
     let usage = line["error"].as_str().unwrap();
     let usage = usage.strip_prefix("usage: odyn-cli agent ").unwrap();
     let cli = std::path::Path::new("/Applications/Odyn.app/odyn-cli");
-    let text = master::instructions(cli);
+    let text = master::instructions(cli, &odyn_core::models::Models::default());
     let commands: Vec<&str> = usage.split(" | ").collect();
     assert!(commands.len() >= 8, "{usage}");
     for command in commands {

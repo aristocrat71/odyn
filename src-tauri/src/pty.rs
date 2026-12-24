@@ -186,8 +186,9 @@ pub fn pty_relaunch_master(
     }
     let first = handoff.as_deref().map(handoff::checked).transpose()?;
     let first = first.as_deref().map(handoff::first_prompt);
+    let choice = registry.models().master.choice();
     let command = launcher
-        .fresh_master(first.as_deref())
+        .fresh_master(first.as_deref(), &choice)
         .map_err(|error| error.to_string())?;
     registry.stop(id);
     let (output, exit) = (send_output(on_output), send_exit(on_exit));

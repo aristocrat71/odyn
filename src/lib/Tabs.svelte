@@ -21,6 +21,9 @@
     onadd: () => void;
     /** The owner asks to rename or remove a project: a double click or a right click. */
     onedit: (id: string, tab: HTMLElement) => void;
+    /** True while the models panel shows. */
+    models: boolean;
+    onmodels: (button: HTMLElement) => void;
   };
   let { projects, agents, platform, openId, masterId, onopen, onadd, onedit, ...list }: Props =
     $props();
@@ -111,6 +114,20 @@
         <span class="st waiting" aria-hidden="true"></span>{list.waiting}
       </button>
     {/if}
+    <button
+      class="ib"
+      aria-label="Models"
+      title="Models"
+      aria-controls="models"
+      aria-expanded={list.models}
+      onclick={(event) => list.onmodels(event.currentTarget)}
+    >
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path
+          d="M10.5 1.8a3.5 3.5 0 0 0-3.3 4.6L2 11.6a1.4 1.4 0 0 0 2 2l5.2-5.2a3.5 3.5 0 0 0 4.6-3.3l-2 2-2-.6-.6-2z"
+        />
+      </svg>
+    </button>
   </div>
 </div>
 {#if tip && tipped}
@@ -225,6 +242,14 @@
     padding: 0 9px;
     color: var(--wait);
     font-weight: 700;
+  }
+  .ib svg {
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.4;
+    stroke-linejoin: round;
   }
   .ib:hover,
   .wb:hover {

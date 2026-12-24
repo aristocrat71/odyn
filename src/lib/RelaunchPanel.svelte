@@ -1,5 +1,6 @@
 <script lang="ts">
   import { freshWarning } from "$lib/agents";
+  import { LATER } from "$lib/models";
 
   type Props = {
     /** Where the panel shows: under this element. */
@@ -10,10 +11,12 @@
     canAsk: boolean;
     /** What Odyn does now, while the owner waits. */
     status: string | null;
+    /** After a save of the models: the owner may also relaunch later. */
+    later: boolean;
     onconfirm: (handoff: boolean) => void;
     onclose: () => void;
   };
-  let { anchor, children, canAsk, status, onconfirm, onclose }: Props = $props();
+  let { anchor, children, canAsk, status, later, onconfirm, onclose }: Props = $props();
 
   // svelte-ignore state_referenced_locally
   let prepare = $state(canAsk);
@@ -24,7 +27,8 @@
   // A press outside the panel cancels. Its button closes it itself.
   function onmousedown(event: MouseEvent) {
     const target = event.target as Element;
-    if (!panel.contains(target) && !target.closest("[aria-haspopup='dialog']")) onclose();
+    const opener = target.closest("[aria-haspopup='dialog'], [aria-controls='models']");
+    if (!panel.contains(target) && !opener) onclose();
   }
 </script>
 
@@ -44,12 +48,13 @@
     <input type="checkbox" bind:checked={prepare} disabled={!canAsk || status !== null} />
     Prepare handoff
   </label>
+  {#if later}<p>{LATER}</p>{/if}
   {#if status}<p role="status">{status}</p>{/if}
   <div class="row">
     <button class="btn" disabled={status !== null} onclick={() => onconfirm(prepare && canAsk)}
       >Confirm</button
     >
-    <button class="btn" onclick={onclose}>Cancel</button>
+    <button class="btn" onclick={onclose}>{later ? "Later" : "Cancel"}</button>
   </div>
 </div>
 

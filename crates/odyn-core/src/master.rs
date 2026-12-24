@@ -7,9 +7,11 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
+use crate::choice::{self, Choice};
 use crate::handoff;
 use crate::hooks;
 use crate::launch;
+use crate::models::{Models, TASKS};
 use crate::pty::CommandBuilder;
 
 pub const NAME: &str = "Master";
@@ -36,9 +38,10 @@ pub fn folder(home: &Path) -> PathBuf {
     }
 }
 
-/// The text added to Claude Code's own system prompt.
-pub fn instructions(cli: &Path) -> String {
+/// The text added to Claude Code's own system prompt. `models` gives the rule for `new`.
+pub fn instructions(cli: &Path, models: &Models) -> String {
     let odyn = agent_command(cli);
+    let rule = rule(models);
     format!(
         "You are the master agent in Odyn. Odyn runs many Claude Code agents, each in a \
 project. You do not edit code or run project commands yourself. You find out what \
@@ -65,17 +68,31 @@ Rules:
 - Keep reports short: who, what state, what they need.
 - If an answer has a `notice` that your instructions changed, read the file that it names before you go on, and follow that file in place of these instructions. Read each version once.
 
-Model and effort. Always give both to `new`. Pick the smallest model that does the task well:
-
-- `haiku`, effort `low`: quick questions about an existing project, lookups, \"where is X\", \"what does Y do\".
-- `sonnet`, effort `medium`: questions that need more depth, such as explaining a flow over several files, reviewing a change, or planning a small fix.
-- `opus`, effort `medium`: the default for routine code changes, such as a contained fix or a small feature on a known branch.
-- `opus`, effort `high`: only for harder building, fixing and refactoring. Use `xhigh` or `max` for hard bugs, wide changes or design work.
-- `fable`: only for very extensive research across many sources. For hard building work, use `opus` with a higher effort, not `fable`.
-
+{rule}
 An agent keeps its model. When a follow-up needs another model, start a new agent and do not use `send`.
 "
     )
+}
+
+/// The rule for `new`: the owner's model and effort for each kind of task.
+fn rule(models: &Models) -> String {
+    let (all, efforts) = (
+        choice::MODELS.map(|m| format!("`{m}`")),
+        choice::EFFORTS.map(|e| format!("`{e}`")),
+    );
+    let mut rule = format!(
+        "Model and effort. Always give both to `new`. The models are {}, and the efforts are \
+{}. The owner set one of each for every kind of task:\n\n",
+        all.join(", "),
+        efforts.join(", ")
+    );
+    for ((kind, examples), pick) in TASKS.iter().zip(models.tasks()) {
+        let (model, effort) = (&pick.model, &pick.effort);
+        rule += &format!("- {kind}, such as {examples}: `--model {model} --effort {effort}`.\n");
+    }
+    rule += "\nUse `fable` only for very extensive research across many sources, unless a row \
+above names it.\n";
+    rule
 }
 
 /// Claude Code's settings for the master: Odyn's hooks, and leave to run `odyn-cli agent`
@@ -130,6 +147,7 @@ impl Master {
         folder: PathBuf,
         cli: &Path,
         owner: Option<&Value>,
+        models: &Models,
     ) -> io::Result<Self> {
         if !cli.is_file() {
             let message = format!("there is no program {}", cli.display());
@@ -137,7 +155,7 @@ impl Master {
         }
         fs::create_dir_all(data)?;
         let instructions = data.join(INSTRUCTIONS);
-        fs::write(&instructions, self::instructions(cli))?;
+        fs::write(&instructions, self::instructions(cli, models))?;
         let settings = data.join(SETTINGS);
         let text = serde_json::to_string_pretty(&self::settings(cli, &instructions, owner));
         fs::write(&settings, text.map_err(io::Error::other)? + "\n")?;
@@ -151,13 +169,23 @@ impl Master {
 
     /// The master's Claude Code, with the conversation `id` continued if there is one. It
     /// knows the version of the instructions it starts with, so `odyn-cli` sees a change.
-    pub fn launch(&self, conversation: Option<&str>) -> io::Result<CommandBuilder> {
-        self.start(conversation, None)
+    /// `choice` is the master's own model and effort.
+    pub fn launch(
+        &self,
+        conversation: Option<&str>,
+        choice: &Choice,
+    ) -> io::Result<CommandBuilder> {
+        self.start(conversation, None, choice)
     }
 
     /// The master's Claude Code with a new conversation, and `first` as its first prompt.
-    pub fn fresh(&self, first: Option<&str>) -> io::Result<CommandBuilder> {
-        self.start(None, first)
+    pub fn fresh(&self, first: Option<&str>, choice: &Choice) -> io::Result<CommandBuilder> {
+        self.start(None, first, choice)
+    }
+
+    /// Writes the instructions again with `models`. A running master gets a notice.
+    pub fn write_instructions(&self, models: &Models) -> io::Result<()> {
+        fs::write(&self.instructions, instructions(&self.cli, models))
     }
 
     /// What Odyn types into this master to ask it for a handoff.
@@ -165,14 +193,14 @@ impl Master {
         handoff::request(&agent_command(&self.cli))
     }
 
-    fn start(&self, conversation: Option<&str>, first: Option<&str>) -> io::Result<CommandBuilder> {
-        let mut command = launch::master(
-            &self.folder,
-            &self.settings,
-            &self.instructions,
-            conversation,
-            first,
-        )?;
+    fn start(
+        &self,
+        conversation: Option<&str>,
+        first: Option<&str>,
+        choice: &Choice,
+    ) -> io::Result<CommandBuilder> {
+        let files = (self.settings.as_path(), self.instructions.as_path());
+        let mut command = launch::master(&self.folder, files, conversation, choice, first)?;
         let text = fs::read_to_string(&self.instructions)?;
         command.env(INSTRUCTIONS_ENV, &self.instructions);
         command.env(VERSION_ENV, version(&text));

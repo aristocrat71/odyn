@@ -5,6 +5,7 @@
   import AgentMeta from "$lib/AgentMeta.svelte";
   import NamePanel from "$lib/NamePanel.svelte";
   import RelaunchPanel from "$lib/RelaunchPanel.svelte";
+  import ModelsPanel from "$lib/ModelsPanel.svelte";
   import Rail from "$lib/Rail.svelte";
   import Tabs from "$lib/Tabs.svelte";
   import Shells from "$lib/Shells.svelte";
@@ -95,11 +96,17 @@
     if (onMaster && orchestrator && openId !== orchestrator.id) openId = orchestrator.id;
   });
   /** The relaunch panel of the master, open under `anchor`, and what it waits for. */
-  let relaunching = $state<{ anchor: HTMLElement; status: string | null } | null>(null);
+  let relaunching = $state<{
+    anchor: HTMLElement;
+    status: string | null;
+    later?: boolean;
+  } | null>(null);
+  /** The spanner button while the models panel shows under it. */
+  let modelsAt = $state<HTMLElement | null>(null);
   /** Why the last relaunch had no handoff. */
   let masterNote = $state("");
   $effect(() => {
-    if (!onMaster) relaunching = null;
+    if (!onMaster && !relaunching?.later) relaunching = null;
   });
   /** The running agents that the master started. A new conversation keeps them. */
   const children = $derived(
@@ -666,6 +673,8 @@
     onopen={show}
     onadd={addProject}
     onedit={(id, tab) => edit("project", id, tab)}
+    models={modelsAt !== null}
+    onmodels={(button) => (modelsAt = modelsAt ? null : button)}
   />
   <main id="main" class:staged={open !== undefined} bind:this={main}>
     {#if unsaved}
@@ -701,6 +710,7 @@
             onclick={(event) => {
               masterNote = "";
               relaunching = relaunching ? null : { anchor: event.currentTarget, status: null };
+              modelsAt = null;
             }}>Relaunch master</button
           >
           {#if masterNote}<span class="ask" role="status">{masterNote}</span>{/if}
@@ -807,6 +817,17 @@
       onclose={() => (panel = null)}
     />
   {/if}
+  {#if modelsAt}
+    {@const anchor = modelsAt}
+    <ModelsPanel
+      {anchor}
+      onsaved={() => {
+        modelsAt = null;
+        if (orchestrator) relaunching = { anchor, status: null, later: true };
+      }}
+      onclose={() => (modelsAt = null)}
+    />
+  {/if}
   {#if relaunching && orchestrator}
     {@const master = orchestrator}
     <RelaunchPanel
@@ -814,6 +835,7 @@
       children={children.length}
       canAsk={master.status === "running"}
       status={relaunching.status}
+      later={relaunching.later ?? false}
       onconfirm={(handoff) => void relaunchMaster(master, handoff)}
       onclose={() => (relaunching = null)}
     />

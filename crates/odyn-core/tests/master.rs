@@ -3,8 +3,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use odyn_core::choice::Choice;
 use odyn_core::hooks;
 use odyn_core::master::{self, Master};
+use odyn_core::models::Models;
 use odyn_core::{CommandBuilder, Refused, Registry, SessionId, Size, Store};
 
 struct Folder(PathBuf);
@@ -23,7 +25,7 @@ fn folder() -> Folder {
 }
 
 fn launched(master: &Master, conversation: Option<&str>) -> String {
-    script(&master.launch(conversation).unwrap())
+    script(&master.launch(conversation, &Choice::default()).unwrap())
 }
 
 fn script(command: &CommandBuilder) -> String {
@@ -47,7 +49,7 @@ fn the_master_may_run_odyn_cli_agent_and_has_odyns_hooks() {
         serde_json::json!([rule, read])
     );
     assert_eq!(settings["hooks"], hooks::settings(cli, None)["hooks"]);
-    let text = master::instructions(cli);
+    let text = master::instructions(cli, &Models::default());
     for model in odyn_core::choice::MODELS {
         assert!(text.contains(&format!("`{model}`")), "{model}");
     }
@@ -63,9 +65,9 @@ fn install_writes_the_files_and_the_launch_uses_them_without_the_subagent_tool()
     let cli = data.0.join("odyn-cli");
     let work = data.0.join("work");
     fs::create_dir(&work).unwrap();
-    assert!(Master::install(&data.0, work.clone(), &cli, None).is_err());
+    assert!(Master::install(&data.0, work.clone(), &cli, None, &Models::default()).is_err());
     fs::write(&cli, "").unwrap();
-    let master = Master::install(&data.0, work.clone(), &cli, None).unwrap();
+    let master = Master::install(&data.0, work.clone(), &cli, None, &Models::default()).unwrap();
     assert_eq!(master.folder, work);
 
     let started = launched(&master, None);
@@ -84,7 +86,11 @@ fn install_writes_the_files_and_the_launch_uses_them_without_the_subagent_tool()
         resumed.ends_with(&format!("exec claude --resume 5f1c {args}")),
         "{resumed}"
     );
-    assert!(master.launch(Some("--version")).is_err());
+    assert!(
+        master
+            .launch(Some("--version"), &Choice::default())
+            .is_err()
+    );
     let written = fs::read_to_string(data.0.join("master-instructions.md")).unwrap();
     assert!(written.contains("master agent"));
 }
@@ -94,9 +100,9 @@ fn the_launch_names_the_version_of_the_instructions_and_a_change_gives_a_notice(
     let data = folder();
     let cli = data.0.join("odyn-cli");
     fs::write(&cli, "").unwrap();
-    let master = Master::install(&data.0, data.0.clone(), &cli, None).unwrap();
+    let master = Master::install(&data.0, data.0.clone(), &cli, None, &Models::default()).unwrap();
     let file = data.0.join("master-instructions.md");
-    let command = master.launch(None).unwrap();
+    let command = master.launch(None, &Choice::default()).unwrap();
     let env = |name| {
         command
             .get_env(name)
@@ -106,7 +112,10 @@ fn the_launch_names_the_version_of_the_instructions_and_a_change_gives_a_notice(
     };
     assert_eq!(env(master::INSTRUCTIONS_ENV), file.to_string_lossy());
     let started = env(master::VERSION_ENV);
-    assert_eq!(started, master::version(&master::instructions(&cli)));
+    assert_eq!(
+        started,
+        master::version(&master::instructions(&cli, &Models::default()))
+    );
     assert_eq!(master::changed(&file, &started), None);
 
     fs::write(&file, "- `odyn-cli agent new --project P --task T`").unwrap();
@@ -116,11 +125,11 @@ fn the_launch_names_the_version_of_the_instructions_and_a_change_gives_a_notice(
     assert!(notice.contains(&now), "{notice}");
     assert_ne!(now, started);
 
-    Master::install(&data.0, data.0.clone(), &cli, None).unwrap();
+    Master::install(&data.0, data.0.clone(), &cli, None, &Models::default()).unwrap();
     assert_eq!(master::changed(&file, &started), None);
     fs::remove_file(&file).unwrap();
     assert_eq!(master::changed(&file, &started), None);
-    assert!(master.launch(None).is_err());
+    assert!(master.launch(None, &Choice::default()).is_err());
 }
 
 #[test]
@@ -128,12 +137,12 @@ fn a_fresh_master_has_a_new_conversation_the_handoff_first_and_the_version() {
     let data = folder();
     let cli = data.0.join("odyn-cli");
     fs::write(&cli, "").unwrap();
-    let master = Master::install(&data.0, data.0.clone(), &cli, None).unwrap();
+    let master = Master::install(&data.0, data.0.clone(), &cli, None, &Models::default()).unwrap();
     let file = data.0.join("master-instructions.md");
     let version = master::version(&fs::read_to_string(&file).unwrap());
 
     let first = odyn_core::handoff::first_prompt("ash: on fix-login, waits for review");
-    let command = master.fresh(Some(&first)).unwrap();
+    let command = master.fresh(Some(&first), &Choice::default()).unwrap();
     let started = script(&command);
     assert!(!started.contains("--resume"), "{started}");
     assert!(
@@ -142,7 +151,10 @@ fn a_fresh_master_has_a_new_conversation_the_handoff_first_and_the_version() {
     );
     let env = command.get_env(master::VERSION_ENV).unwrap();
     assert_eq!(env.to_string_lossy(), version);
-    assert!(script(&master.fresh(None).unwrap()).ends_with("--disallowedTools Agent"));
+    assert!(
+        script(&master.fresh(None, &Choice::default()).unwrap())
+            .ends_with("--disallowedTools Agent")
+    );
 
     let asked = master.handoff_request();
     assert!(
@@ -205,4 +217,73 @@ fn the_master_project_comes_first_keeps_its_name_and_holds_one_agent() {
     assert_eq!(again.pin_master(&data.0).id, master.id);
     assert_eq!(again.projects().len(), 2);
     assert_eq!(again.master(), Some(agent));
+}
+
+#[test]
+fn the_rule_for_new_names_each_kind_of_task_with_the_owners_pick() {
+    let cli = Path::new("/Applications/Odyn.app/odyn-cli");
+    let models = Models {
+        analysis: odyn_core::models::Pick {
+            model: "sonnet".into(),
+            effort: "medium".into(),
+        },
+        ..Models::default()
+    };
+    let text = master::instructions(cli, &models);
+    for line in [
+        "- Quick analysis tasks, such as lookups, \"where is X\" and \"what does Y do\": `--model haiku --effort medium`.",
+        "- Major analysis and small code changes, such as routine code changes, explaining a flow over several files, reviewing a change, a contained fix or a small feature on a known branch: `--model sonnet --effort medium`.",
+        "- Major code changes, such as harder building, fixing and refactoring over several files: `--model opus --effort high`.",
+        "- Critical code changes, such as hard bugs, wide changes and design work: `--model opus --effort high`.",
+    ] {
+        assert!(text.lines().any(|have| have == line), "{line}\n{text}");
+    }
+    assert!(!text.contains("Pick the smallest model"), "{text}");
+    assert!(text.contains("Use `fable` only for very extensive research across many sources"));
+    // The list of efforts names them, and no fixed text asks for them.
+    assert_eq!(text.matches("xhigh").count(), 1, "{text}");
+    assert_eq!(text.matches("`max`").count(), 1, "{text}");
+    assert_ne!(text, master::instructions(cli, &Models::default()));
+}
+
+#[test]
+fn the_master_starts_with_its_own_model_and_new_rules_reach_it_as_a_notice() {
+    let data = folder();
+    let cli = data.0.join("odyn-cli");
+    fs::write(&cli, "").unwrap();
+    let master = Master::install(&data.0, data.0.clone(), &cli, None, &Models::default()).unwrap();
+    let own = Models::default().master.choice();
+    let command = master.launch(None, &own).unwrap();
+    let started = script(&command);
+    assert!(
+        started.ends_with("--disallowedTools Agent --model opus --effort medium"),
+        "{started}"
+    );
+    let resumed = launched_with(&master, Some("5f1c"), &own);
+    assert!(resumed.contains("--resume 5f1c"), "{resumed}");
+    assert!(
+        resumed.ends_with("--model opus --effort medium"),
+        "{resumed}"
+    );
+
+    let version = command
+        .get_env(master::VERSION_ENV)
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    let file = data.0.join("master-instructions.md");
+    assert_eq!(master::changed(&file, &version), None);
+    let mut models = Models::default();
+    models.quick.model = "sonnet".into();
+    master.write_instructions(&models).unwrap();
+    assert!(master::changed(&file, &version).is_some());
+    assert!(
+        fs::read_to_string(&file)
+            .unwrap()
+            .contains("`--model sonnet --effort medium`")
+    );
+}
+
+fn launched_with(master: &Master, conversation: Option<&str>, choice: &Choice) -> String {
+    script(&master.launch(conversation, choice).unwrap())
 }
