@@ -66,9 +66,31 @@ You need Claude Code, Rust and Bun.
 ```sh
 make dev     # run Odyn
 make build   # build odyn.app, with odyn-cli
+make update  # build, replace the app in /Applications, start it again
 make test    # run all tests
 make verify  # run all checks before a commit
 ```
+
+## Update the app on macOS
+
+Create a certificate once. With it, macOS keeps Odyn's permissions after each update.
+
+1. Open Keychain Access.
+2. In the menu, select Keychain Access > Certificate Assistant > Create a Certificate.
+3. Enter the name `Odyn Local`.
+4. Set Identity Type to Self Signed Root and Certificate Type to Code Signing.
+5. Click Create.
+
+For each update:
+
+1. Pull the new code.
+2. In Terminal, not in Odyn, run `make update`. It quits Odyn, which stops every agent.
+3. If macOS asks to use the key `Odyn Local`, enter your password and click Always Allow.
+4. If macOS asks whether Terminal can control Odyn, allow it.
+
+After the first update with the certificate, macOS can ask for Odyn's permissions one more time.
+
+Without the certificate, the update still works, but macOS can ask for the permissions again each time.
 
 ## Licence
 
