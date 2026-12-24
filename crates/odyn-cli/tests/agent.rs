@@ -262,3 +262,31 @@ fn a_master_with_changed_instructions_gets_a_notice_on_every_answer() {
     let (ping, _) = agent(&folder, None, &["ping"]);
     assert!(ping.get("notice").is_none(), "{ping}");
 }
+
+#[test]
+fn a_master_session_gets_the_notice_once_for_each_version() {
+    let folder = Folder::new();
+    std::fs::create_dir_all(&folder.0).unwrap();
+    let file = folder.0.join("master-instructions.md");
+    std::fs::write(&file, "first").unwrap();
+    let started = master::version("first");
+    let path = file.to_string_lossy();
+    let env = [
+        (master::INSTRUCTIONS_ENV, path.as_ref()),
+        (master::VERSION_ENV, started.as_str()),
+    ];
+    let session = SessionId::generate().to_string();
+    let notice = || {
+        let (line, _) = agent_with(&folder, Some(&session), &["ping"], &env);
+        line.get("notice")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    };
+
+    std::fs::write(&file, "second").unwrap();
+    assert!(notice().unwrap().contains(&master::version("second")));
+    assert_eq!(notice(), None);
+    std::fs::write(&file, "third").unwrap();
+    assert!(notice().unwrap().contains(&master::version("third")));
+    assert_eq!(notice(), None);
+}
