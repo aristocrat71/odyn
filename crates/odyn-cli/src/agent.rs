@@ -1,6 +1,7 @@
 //! `odyn-cli agent ...`: asks the app about its agents. It prints one line of JSON,
 //! `{"data": ...}` or `{"error": "..."}`, and exits with 1 on an error. For a master whose
-//! instructions changed after it started, the line also has a `notice`.
+//! instructions changed after it started, the line also has a `notice`, once for each
+//! version in a session.
 
 use std::env;
 use std::path::Path;
@@ -34,7 +35,10 @@ pub fn run(args: &[String]) -> ! {
 fn changed_instructions() -> Option<String> {
     let path = env::var_os(master::INSTRUCTIONS_ENV)?;
     let started = env::var(master::VERSION_ENV).ok()?;
-    master::changed(Path::new(&path), &started)
+    match env::var(SESSION_ENV).ok().and_then(|id| id.parse().ok()) {
+        Some(session) => master::changed_once(Path::new(&path), &started, session),
+        None => master::changed(Path::new(&path), &started),
+    }
 }
 
 fn parse(args: &[String]) -> Result<Ask, String> {
