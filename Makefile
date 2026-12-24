@@ -1,7 +1,7 @@
 # The common commands of Odyn. `make` alone lists them.
 
 .DEFAULT_GOAL := help
-.PHONY: help install dev build web cli check lint fmt fmt-check test test-web test-rust \
+.PHONY: help install dev build update web cli check lint fmt fmt-check test test-web test-rust \
 	verify cross clean
 
 help: ## List the commands
@@ -15,6 +15,9 @@ dev: ## Run the app with live reload
 
 build: ## Build the release app bundle, with odyn-cli in it
 	bun run tauri build
+
+update: ## Build Odyn, replace the app in /Applications and start it again (macOS)
+	scripts/update.sh
 
 web: ## Build the page only
 	bun run build
