@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
+use crate::SessionId;
 use crate::choice::{self, Choice};
 use crate::handoff;
 use crate::hooks;
@@ -121,13 +122,32 @@ pub fn version(text: &str) -> String {
 /// `path` now holds other instructions. A missing file gives none.
 pub fn changed(path: &Path, started: &str) -> Option<String> {
     let now = version(&fs::read_to_string(path).ok()?);
-    (now != started).then(|| {
-        format!(
-            "Odyn changed your instructions after this session started. Read {} (version \
+    (now != started).then(|| notice(path, &now))
+}
+
+fn notice(path: &Path, now: &str) -> String {
+    format!(
+        "Odyn changed your instructions after this session started. Read {} (version \
 {now}) and follow it in place of the instructions you started with.",
-            path.display()
-        )
-    })
+        path.display()
+    )
+}
+
+/// Like `changed`, but the master `session` gets the notice once for each version. The
+/// version that it was shown is kept in a file next to the instructions. A state file that
+/// is missing or cannot be read gives the notice again.
+pub fn changed_once(path: &Path, started: &str, session: SessionId) -> Option<String> {
+    let now = version(&fs::read_to_string(path).ok()?);
+    if now == started {
+        return None;
+    }
+    let state = path.with_file_name(format!("master-notice-{session}"));
+    if fs::read_to_string(&state).is_ok_and(|shown| shown.trim() == now) {
+        return None;
+    }
+    // If the state cannot be written, the notice comes again next time, which is safe.
+    let _ = fs::write(&state, &now);
+    Some(notice(path, &now))
 }
 
 /// The master's files, as written at the start of the app.

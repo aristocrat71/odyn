@@ -133,6 +133,42 @@ fn the_launch_names_the_version_of_the_instructions_and_a_change_gives_a_notice(
 }
 
 #[test]
+fn each_session_gets_the_notice_once_for_each_version() {
+    let data = folder();
+    let file = data.0.join("master-instructions.md");
+    fs::write(&file, "first").unwrap();
+    let started = master::version("first");
+    let (one, two) = (SessionId::generate(), SessionId::generate());
+    assert_eq!(master::changed_once(&file, &started, one), None);
+
+    fs::write(&file, "second").unwrap();
+    let notice = master::changed_once(&file, &started, one).unwrap();
+    assert!(notice.contains(&master::version("second")), "{notice}");
+    assert_eq!(master::changed_once(&file, &started, one), None);
+    assert!(master::changed_once(&file, &started, two).is_some());
+    assert_eq!(master::changed_once(&file, &started, two), None);
+
+    fs::write(&file, "third").unwrap();
+    let notice = master::changed_once(&file, &started, one).unwrap();
+    assert!(notice.contains(&master::version("third")), "{notice}");
+    assert_eq!(master::changed_once(&file, &started, one), None);
+
+    // A state file that is gone, or that cannot be read, gives the notice again.
+    let state = data.0.join(format!("master-notice-{one}"));
+    fs::remove_file(&state).unwrap();
+    assert!(master::changed_once(&file, &started, one).is_some());
+    fs::remove_file(&state).unwrap();
+    fs::create_dir(&state).unwrap();
+    assert!(master::changed_once(&file, &started, one).is_some());
+    assert!(master::changed_once(&file, &started, one).is_some());
+
+    fs::write(&file, "first").unwrap();
+    assert_eq!(master::changed_once(&file, &started, two), None);
+    fs::remove_file(&file).unwrap();
+    assert_eq!(master::changed_once(&file, &started, two), None);
+}
+
+#[test]
 fn a_fresh_master_has_a_new_conversation_the_handoff_first_and_the_version() {
     let data = folder();
     let cli = data.0.join("odyn-cli");
