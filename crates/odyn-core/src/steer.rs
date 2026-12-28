@@ -52,8 +52,8 @@ pub fn send(
         .map_err(|error| error.to_string())
 }
 
-/// Closes the agent `target` as the owner's close button does: its program stops, it
-/// leaves the list, and its conversation stays in Claude Code to be resumed.
+/// Closes the agent `target` as the owner's close key does: its program stops, and it
+/// stays in the list, stopped, so the owner can resume it.
 pub fn close(
     registry: &Registry,
     caller: Option<SessionId>,
@@ -90,9 +90,9 @@ pub fn close(
             "\"{name}\" is working. Add --force to close it anyway."
         ));
     }
-    match registry.close(target) {
+    match registry.stop(target) {
         true => Ok(()),
-        false => Err(format!("There is no agent {target}.")),
+        false => Err(format!("\"{name}\" could not be stopped.")),
     }
 }
 

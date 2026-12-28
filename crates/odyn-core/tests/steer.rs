@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use odyn_core::steer::{MAX_CHILDREN, close, may_act, may_start, send};
 use odyn_core::{AttentionReason, CommandBuilder, Event, EventId, EventKind, Notice};
-use odyn_core::{Registry, RunState, SessionId, Size, Timestamp};
+use odyn_core::{Registry, RunState, SessionId, SessionInfo, Size, Timestamp};
 
 const SIZE: Size = Size { rows: 24, cols: 80 };
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -152,18 +152,25 @@ fn a_start_finds_its_project_and_the_master_runs_at_most_eight_children() {
 }
 
 #[test]
-fn a_close_removes_an_idle_agent_as_the_close_button_does() {
+fn a_close_stops_an_idle_agent_and_keeps_it_in_the_list() {
     let registry = Registry::default();
     let project = registry.add_project(Path::new("/tmp")).id;
     let (one, _) = agent(&registry, project);
     let (master, _) = agent(&registry, project);
+    let before = registry.info(one).unwrap();
 
     let refused = close(&registry, Some(one), Some(master), master, true).unwrap_err();
     assert!(refused.contains("Only the master"), "{refused}");
     let refused = close(&registry, None, Some(master), master, true).unwrap_err();
     assert!(refused.contains("master agent cannot"), "{refused}");
     close(&registry, Some(master), Some(master), one, false).unwrap();
-    assert_eq!(registry.info(one), None);
+    let state = RunState::Stopped;
+    assert_eq!(registry.info(one), Some(SessionInfo { state, ..before }));
+    assert!(registry.get(one).is_none());
+    let refused = close(&registry, None, None, one, false).unwrap_err();
+    assert!(refused.contains("already ended"), "{refused}");
+    // The × on a stopped agent still removes it.
+    assert!(registry.close(one));
     let refused = close(&registry, None, None, one, false).unwrap_err();
     assert!(refused.contains("no agent"), "{refused}");
 
@@ -196,7 +203,8 @@ fn a_busy_agent_needs_force_and_a_permission_prompt_is_the_owners() {
     let refused = close(&registry, None, Some(master), asking, false).unwrap_err();
     assert!(refused.contains("--force"), "{refused}");
     close(&registry, None, Some(master), asking, true).unwrap();
-    assert_eq!(registry.list().len(), 1);
+    let runs = |id| registry.info(id).unwrap().state == RunState::Running;
+    assert_eq!([working, asking, master].map(runs), [false, false, true]);
     registry.stop_all();
 }
 

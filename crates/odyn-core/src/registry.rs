@@ -121,7 +121,7 @@ struct Inner {
 /// One lock for projects and sessions, so a rule about both sees one state.
 type Shared = Mutex<Inner>;
 
-/// All projects and sessions. A session that ended by itself stays listed until it is closed.
+/// All projects and sessions. An agent that ended or was stopped stays listed until it is removed.
 #[derive(Default)]
 pub struct Registry {
     inner: Arc<Shared>,
@@ -552,8 +552,8 @@ impl Registry {
         removed.map(Entry::stop).is_some()
     }
 
-    /// Stops the program of an agent as `close` does, but keeps the agent, stopped, with
-    /// its id and its conversation. False: no such agent, or no program runs in it.
+    /// Stops the program of an agent and keeps the agent, stopped, with its id, name and
+    /// conversation. False: no such agent, or it has no program since `stop` or the app's start.
     pub fn stop(&self, id: SessionId) -> bool {
         let session = {
             let mut inner = lock(&self.inner);
