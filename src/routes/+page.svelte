@@ -271,7 +271,10 @@
     } catch (error) {
       return say(String(error));
     }
-    for (const agent of mine) live.delete(agent.id);
+    for (const agent of mine) {
+      live.delete(agent.id);
+      talk?.drop(agent.id);
+    }
     agents = agents.filter((agent) => agent.project !== id);
     openIn.delete(id);
     if (id === projectId) {
@@ -477,6 +480,7 @@
   function forget(id: string) {
     keepTopic(id, null);
     live.delete(id);
+    talk?.drop(id);
     agents = agents.filter((agent) => agent.id !== id);
     recent = recent.filter((other) => other !== id);
     if (openId === id) openId = null;
@@ -783,7 +787,8 @@
       bind:this={talk}
       {platform}
       appCursor={() => (open && panes[open.id]?.appCursor()) ?? false}
-      boxText={() => (open && running && panes[open.id]?.boxText()) || ""}
+      boxText={(id) => panes[id]?.boxText() ?? ""}
+      agent={open?.id ?? null}
       target={open && running ? open.id : null}
       project={project?.id ?? null}
       suggestion={open && running ? suggested : ""}
