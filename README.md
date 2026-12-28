@@ -13,7 +13,8 @@
 - One bar for all agents. Text goes to the open agent. ↑ and ↓ give history, → takes Claude Code's suggestion.
 - Claude Code features still work: `/` commands, `@` files, pasted pictures, queued messages, background tasks.
 - A terminal panel per project, with shells in the project folder.
-- Search for agents and the saved conversations of closed agents, and resume them.
+- Search for agents and the saved conversations of removed agents, and resume them.
+- A closed agent stays under Stopped, to resume later. Its × removes it.
 - Restart-safe: Odyn resumes each conversation.
 
 ## The master agent
@@ -37,7 +38,7 @@ It uses `odyn-cli agent`, which also runs in your own terminal. Each command pri
 | `read <id> [--last N]` | Last messages |
 | `new --project P --task T [--model M] [--effort E]` | Start an agent |
 | `send <id> <text>` | Type into an agent |
-| `close <id> [--force]` | Close an agent. A busy one needs `--force` |
+| `close <id> [--force]` | Close an agent. It stays as stopped. A busy one needs `--force` |
 
 ## Keys
 
@@ -49,7 +50,7 @@ It uses `odyn-cli agent`, which also runs in your own terminal. Each command pri
 | ⌘1 to ⌘9 | Open project |
 | ⌘J | Next waiting agent |
 | ⌃Tab | Recent agents |
-| ⌥W | Close agent |
+| ⌥W | Close agent. A stopped one is removed |
 | ⌃Enter | Send queued messages now |
 | Esc | Clear the bar. Twice: interrupt the agent |
 | ⌃` | Terminal panel |

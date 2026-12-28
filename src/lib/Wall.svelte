@@ -13,7 +13,7 @@
     onopen: (id: string) => void;
     /** The owner asks to resume a stopped agent, or to start it again. */
     onstart: (agent: Agent) => void;
-    /** The owner closes a stopped agent with its ×. */
+    /** The owner removes a stopped agent with its ×. */
     onclose: (id: string) => void;
     /** The agent's terminal. It stays the same one in a tile and large. */
     terminal: Snippet<[Agent, View]>;
@@ -107,8 +107,8 @@
               </button>
               <button
                 class="tx"
-                aria-label="Close {name}"
-                title="Close"
+                aria-label="Remove {name}"
+                title="Remove"
                 onclick={(event) => (event.stopPropagation(), onclose(agent.id))}>×</button
               >
             {/if}
