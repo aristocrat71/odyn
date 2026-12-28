@@ -1,6 +1,7 @@
 // The unsent text of the talk bar, one draft for each agent. Kept in memory only.
 import type { Browse } from "$lib/history";
 import { kept, nextNumber, tag, type Picture } from "$lib/pictures";
+import { completed, completedMention, isMention, isSlash, retype } from "$lib/slash";
 
 export type Draft = {
   /** The id of the agent. */
@@ -11,7 +12,13 @@ export type Draft = {
   browse: Browse;
   /** The history that `browse` goes through. Another agent can add to the project's list. */
   walked: string[];
+  /** What the bar typed into Claude Code's box for a "/" command, so its menu shows. */
+  mirrored: string;
+  /** How many Tab completions Claude Code still works on. */
+  completing: number;
 };
+
+type Typing = (id: string, bytes: string) => void;
 
 const blank = (id: string): Draft => ({
   id,
@@ -20,6 +27,8 @@ const blank = (id: string): Draft => ({
   problem: null,
   browse: null,
   walked: [],
+  mirrored: "",
+  completing: 0,
 });
 
 export class Drafts {
@@ -78,4 +87,33 @@ export function addPicture(
   const start = before && !/\s$/.test(before) ? `${before} ` : before;
   draft.text = `${start}${words} ${draft.text.slice(to)}`;
   return start.length + words.length + 1;
+}
+
+/** The text that Claude Code's box must hold for its menu. */
+export function wanted({ text, pictures }: Draft): string {
+  return (isSlash(text) && !pictures.length) || isMention(text) ? text : "";
+}
+
+export function mirror(draft: Draft, text: string, type: Typing) {
+  if (text === draft.mirrored) return;
+  type(draft.id, retype(draft.mirrored, text));
+  draft.mirrored = text;
+}
+
+/** Takes the draft out of the box of an agent that is not open any more. A completion in
+ * progress still changes the box, so `finish` does it then. */
+export function release(draft: Draft, type: Typing) {
+  if (!draft.completing) mirror(draft, "", type);
+}
+
+/** Ends a Tab completion: the draft takes over what Claude Code completed in its `box`. */
+export function finish(draft: Draft, box: string, open: boolean, type: Typing) {
+  draft.completing--;
+  const { mirrored } = draft;
+  const done = isSlash(mirrored) ? completed(box) : completedMention(mirrored, box);
+  if (done && mirrored) {
+    type(draft.id, done.keys);
+    draft.mirrored = draft.text = done.text;
+  }
+  if (!open) release(draft, type);
 }
