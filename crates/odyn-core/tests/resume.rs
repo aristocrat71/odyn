@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 
 use odyn_core::{CommandBuilder, Event, EventId, EventKind, Exit, Notice, Registry, RunState};
-use odyn_core::{SessionId, SessionInfo, Size, Store, Timestamp, launch};
+use odyn_core::{SessionId, SessionInfo, Size, Store, Timestamp, launch, steer};
 
 const SIZE: Size = Size { rows: 24, cols: 80 };
 const FIRST: &str = "5f1c2e0a-93b7-4d6e-8a1f-0c2d3e4f5a6b";
@@ -94,6 +94,30 @@ fn the_conversation_is_saved_and_survives_each_kind_of_restart() {
     assert_eq!(conversation(&registry, ash.id).as_deref(), Some(FIRST));
     let reported = registry.reported(ash.id).unwrap();
     assert_eq!((reported.status, reported.last_event), (None, None));
+}
+
+#[test]
+fn a_closed_agent_keeps_its_name_and_conversation_and_starts_again() {
+    let file = File::new();
+    let registry = file.open();
+    let ash = start(&registry);
+    hook(&registry, ash.id, EventKind::TurnEnded, Some(FIRST));
+    registry.rename_session(ash.id, "reviewer").unwrap();
+
+    steer::close(&registry, None, None, ash.id, false).unwrap();
+    let closed = registry.info(ash.id).unwrap();
+    assert_eq!((closed.state, closed.resumable), (RunState::Stopped, true));
+    assert_eq!(registry.reported(ash.id).unwrap().status, None);
+    // The same after a restart of the app.
+    let again = file.open();
+    assert_eq!(again.list(), [closed]);
+    for registry in [registry, again] {
+        let resumed = registry.restart(ash.id, sleeps(), SIZE, |_| {}, |_| {});
+        let resumed = resumed.unwrap();
+        assert_eq!(resumed.state, RunState::Running);
+        assert_eq!((resumed.id, resumed.name.as_str()), (ash.id, "reviewer"));
+        assert_eq!(conversation(&registry, ash.id).as_deref(), Some(FIRST));
+    }
 }
 
 #[test]

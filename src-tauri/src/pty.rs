@@ -283,7 +283,15 @@ pub fn pty_resize(
     with(&registry, id, |session| session.resize(Size { rows, cols }))
 }
 
-/// Closes the session: stops its program and removes it. The other sessions stay.
+/// Closes a running agent: stops its program and keeps the agent, stopped.
+#[tauri::command]
+pub fn pty_close_agent(registry: State<Registry>, id: SessionId) {
+    if registry.master() != Some(id) {
+        registry.stop(id);
+    }
+}
+
+/// Removes the session, and stops its program if it runs. The other sessions stay.
 #[tauri::command]
 pub fn pty_stop(registry: State<Registry>, id: SessionId) {
     registry.close(id);

@@ -55,7 +55,7 @@ agents are doing and hand out work with these commands. Each prints one line of 
 - `{odyn} read <id> [--last N]`: the last messages of an agent.
 - `{odyn} new --project P --task \"...\" --model M --effort E`: starts an agent with a first prompt.
 - `{odyn} send <id> \"...\"`: types a message into an agent.
-- `{odyn} close <id> [--force]`: closes an agent whose work is done. Its conversation is kept, and the owner can resume it.
+- `{odyn} close <id> [--force]`: closes an agent whose work is done. It stays in `list` as stopped, and the owner can resume it.
 - `{odyn} handoff '<text>'`: only when Odyn asks for a handoff: gives your notes to the master that replaces you.
 
 Rules:

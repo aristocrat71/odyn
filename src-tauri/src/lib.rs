@@ -75,6 +75,7 @@ pub fn run() {
             pty::pty_paste,
             pty::pty_drop,
             pty::pty_resize,
+            pty::pty_close_agent,
             pty::pty_stop,
             pty::pty_stop_all,
             store::store_problem,

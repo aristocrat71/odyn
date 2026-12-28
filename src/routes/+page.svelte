@@ -13,7 +13,7 @@
   import WaitingPanel from "$lib/WaitingPanel.svelte";
   import Wall from "$lib/Wall.svelte";
   import { agentOf, fullName, glyph, startLabel, statusLabel, type Agent } from "$lib/agents";
-  import { startsFresh } from "$lib/agents";
+  import { markStopped, startsFresh } from "$lib/agents";
   import { nextWaiting, waitingList } from "$lib/attention";
   import { listConversations, type Conversation } from "$lib/search";
   import { Notes } from "$lib/notes";
@@ -361,7 +361,10 @@
     let id = "";
     let early: pty.Ended | undefined;
     const onOutput = (bytes: Uint8Array) => (id ? write(id, bytes) : queue.push(bytes));
-    const onExit = (ended: pty.Ended) => (id ? exited(id, ended, true) : (early = ended));
+    const onExit = (ended: pty.Ended) => {
+      if (!id) early = ended;
+      else if (!live.get(id)?.run) exited(id, ended, true);
+    };
     const size = startSize(large);
     const session = await pty.startClaude(inProject, size, onOutput, onExit, conversation, task);
     conversations = conversations.filter((one) => one.id !== conversation);
@@ -465,15 +468,31 @@
     await restart(agent, false, { handoff });
   }
 
-  /** Stops the agent's program and removes the agent. The others are not touched.
-   * Its conversation stays in Claude Code, and the search of the left bar finds it. */
+  /** Closes a running agent: it stays, under Stopped. An agent that does not run is removed,
+   * and the search of the left bar still finds its conversation. */
   function close(id: string) {
     if (id === orchestrator?.id) return;
-    pty.closeSession(id).catch((error) => console.warn("close agent", error));
-    forget(id);
+    const runs = agents.some((agent) => agent.id === id && agent.status === "running");
+    const closing = runs ? pty.closeAgent(id) : pty.closeSession(id);
+    closing.catch((error) => console.warn("close agent", error));
+    if (runs) closed(id);
+    else forget(id);
   }
 
-  /** Drops a closed agent from the page. */
+  /** Shows a closed agent as stopped, and leaves it if it is open. */
+  function closed(id: string) {
+    const agent = agents.find((agent) => agent.id === id);
+    const mine = live.get(id);
+    if (!agent || !mine) return;
+    markStopped(agent);
+    // The exit of the closed program can come late, and must not end the next one.
+    mine.run = (mine.run ?? 0) + 1;
+    mine.session = undefined;
+    recent = recent.filter((other) => other !== id);
+    if (openId === id) openId = null;
+  }
+
+  /** Drops a removed agent from the page. */
   function forget(id: string) {
     keepTopic(id, null);
     live.delete(id);
@@ -626,7 +645,7 @@
       if (agent) agent.resumable = true;
     });
     const births = pty.onBirth((birth) => void born(birth));
-    const closing = pty.onClosed(forget);
+    const closing = pty.onClosed(closed);
     const noting = pty.onNote((line) => notes.add(line, Date.now()));
     const sending = setInterval(sendNotes, 1000);
     const all = [listening, watching, reporting, detailing, resuming, births, closing, noting];

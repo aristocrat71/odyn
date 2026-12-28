@@ -11,7 +11,7 @@
     onwall: () => void;
     oncreate: () => void;
     onopen: (id: string) => void;
-    /** The owner closes a stopped agent with its ×. */
+    /** The owner removes a stopped agent with its ×. */
     onclose: (id: string) => void;
     /** The owner asks to rename an agent, with a right click. */
     onedit: (id: string, entry: HTMLElement) => void;
@@ -68,7 +68,7 @@
 </script>
 
 <!-- The left bar of the mock. `agents` are those of the open project. Stopped agents
-     have their own section. A closed agent's conversation is found by the search. -->
+     have their own section. A removed agent's conversation is found by the search. -->
 <nav id="rail" aria-label="Agents in the open project">
   <div class="brand">odyn</div>
   <div class="rtools">
@@ -126,7 +126,7 @@
       {#each stopped as agent (agent.id)}
         <div class="rrow">
           {@render entry(agent)}
-          <button class="rx" aria-label="Close {agent.name}" onclick={() => onclose(agent.id)}
+          <button class="rx" aria-label="Remove {agent.name}" title="Remove" onclick={() => onclose(agent.id)}
             >×</button
           >
         </div>

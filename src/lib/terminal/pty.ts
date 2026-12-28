@@ -141,6 +141,11 @@ export function stopAll(): Promise<SessionInfo[]> {
   return invoke<SessionInfo[]>("pty_stop_all");
 }
 
+/** Stops a running agent's program and keeps the agent, stopped. */
+export function closeAgent(id: string): Promise<void> {
+  return invoke("pty_close_agent", { id });
+}
+
 /** Stops the session's program and removes the session. */
 export function closeSession(id: string): Promise<void> {
   return invoke("pty_stop", { id });

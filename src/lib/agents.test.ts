@@ -2,7 +2,7 @@
 import { expect, test } from "bun:test";
 import { agentOf, fullName, glyph, meta, oneLine, shortBranch } from "./agents";
 import { shortCount, startLabel, statusLabel, tally } from "./agents";
-import { freshWarning, startsFresh } from "./agents";
+import { freshWarning, markStopped, startsFresh } from "./agents";
 import type { Agent, Details, Report } from "./agents";
 
 const info = {
@@ -55,6 +55,16 @@ test("an agent with a known conversation offers Resume, as in the mock", () => {
   const ended = agentOf({ ...info, resumable: true, state: { type: "exited", code: 0 } });
   expect(startLabel(ended)).toBe("Resume");
   expect(oneLine(ended)).toBe("Ended. Open it to resume.");
+});
+
+test("a closed agent is a stopped agent with its name and Resume, also after its exit came", () => {
+  for (const state of [{ type: "running" }, { type: "exited", code: 1 }] as const) {
+    const agent = agentOf({ ...info, resumable: true, state });
+    agent.report = { status: "waiting", tool: "Bash", reason: "permission", since: "" };
+    markStopped(agent);
+    expect(agent).toEqual(agentOf({ ...info, resumable: true, state: { type: "stopped" } }));
+    expect(oneLine(agent)).toBe("Stopped. Open it to resume.");
+  }
 });
 
 test("a session whose program ended is an ended agent with its exit code", () => {
