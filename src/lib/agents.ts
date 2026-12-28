@@ -71,6 +71,14 @@ export function agentOf(info: SessionInfo): Agent {
   };
 }
 
+/** Marks an agent that Odyn stopped. It reads as a saved agent, not as one that ended by itself. */
+export function markStopped(agent: Agent) {
+  agent.status = "stopped";
+  agent.ended = false;
+  agent.exitCode = null;
+  agent.report = null;
+}
+
 /** The context use from which the mock shows it in the waiting colour. */
 const HIGH = 75;
 

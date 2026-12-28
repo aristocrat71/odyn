@@ -20,7 +20,7 @@ use crate::hooks::Launcher;
 
 /// The event that asks the page to start an agent: the page owns each terminal.
 const BIRTH: &str = "agent-new";
-/// The event that tells the page an agent was closed, so it drops the agent as its close does.
+/// The event that tells the page an agent was closed, so it shows the agent as stopped.
 const CLOSED: &str = "agent-closed";
 /// The messages that `read` gives when it is not told, and the most it gives.
 const READ: usize = 10;
